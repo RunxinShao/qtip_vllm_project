@@ -1,0 +1,19 @@
+{
+  "name": "awq4",
+  "model": "/scratch/shao.runx/qtip_vllm/models/Llama-3.1-8B-Instruct-AWQ-INT4",
+  "seqlen": 8192,
+  "backend": "vllm",
+  "vllm_version": "0.32.0",
+  "wikitext2": {
+    "ppl": 6.807923564202996,
+    "avg_nll": 1.9180871638583097,
+    "num_windows": 35,
+    "seconds": 26.4
+  },
+  "c4": {
+    "ppl": 8.35202162666068,
+    "avg_nll": 2.122503620535958,
+    "num_windows": 256,
+    "seconds": 193.7
+  }
+}

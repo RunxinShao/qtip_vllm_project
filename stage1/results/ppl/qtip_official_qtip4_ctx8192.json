@@ -1,0 +1,12 @@
+{
+  "name": "qtip4",
+  "model": "/scratch/shao.runx/qtip_vllm/models/Llama-3.1-8b-Instruct-QTIP-4Bit",
+  "seqlen": 8192,
+  "backend": "qtip_official_eval_ppl",
+  "wikitext2": {
+    "ppl": 6.609139442443848
+  },
+  "c4": {
+    "ppl": 8.127952575683594
+  }
+}

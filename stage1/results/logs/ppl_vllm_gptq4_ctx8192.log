@@ -1,0 +1,24 @@
+(MainProcess pid=3300719) INFO 11-16 07:02:44 [api_utils.py:286] non-default args: {'tokenizer': '/scratch/shao.runx/qtip_vllm/models/llama31-official-tokenizer', 'max_model_len': 8200, 'enable_prefix_caching': False, 'gpu_memory_utilization': 0.85, 'max_num_seqs': 4, 'disable_log_stats': True, 'model': '/scratch/shao.runx/qtip_vllm/models/Llama-3.1-8B-Instruct-GPTQ-INT4'}
+(MainProcess pid=3300719) INFO 11-16 07:02:44 [model.py:733] Resolved architecture: LlamaForCausalLM
+(MainProcess pid=3300719) INFO 11-16 07:02:44 [model.py:2152] Using max model len 8200
+(MainProcess pid=3300719) INFO 11-16 07:02:45 [scheduler.py:307] Chunked prefill is enabled with max_num_batched_tokens=8192.
+Traceback (most recent call last):
+  File "/home/shao.runx/qtip_vllm_project/stage1/ppl_vllm.py", line 75, in <module>
+    main()
+  File "/home/shao.runx/qtip_vllm_project/stage1/ppl_vllm.py", line 38, in main
+    llm = LLM(
+          ^^^^
+  File "/home/shao.runx/envs/vllm-0.32-cu129/lib/python3.12/site-packages/vllm/entrypoints/llm.py", line 342, in __init__
+    self.llm_engine = LLMEngine.from_engine_args(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/shao.runx/envs/vllm-0.32-cu129/lib/python3.12/site-packages/vllm/v1/engine/llm_engine.py", line 183, in from_engine_args
+    vllm_config = engine_args.create_engine_config(usage_context)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/shao.runx/envs/vllm-0.32-cu129/lib/python3.12/site-packages/vllm/engine/arg_utils.py", line 2838, in create_engine_config
+    config = VllmConfig(
+             ^^^^^^^^^^^
+  File "/home/shao.runx/envs/vllm-0.32-cu129/lib/python3.12/site-packages/pydantic/_internal/_dataclasses.py", line 121, in __init__
+    s.__pydantic_validator__.validate_python(ArgsKwargs(args, kwargs), self_instance=s)
+pydantic_core._pydantic_core.ValidationError: 1 validation error for VllmConfig
+  Value error, GPTQ group activation ordering (desc_act=True) is no longer supported. Use a checkpoint with static activation ordering or desc_act=False. [type=value_error, input_value=ArgsKwargs((), {'model_co... 'shutdown_timeout': 0}), input_type=ArgsKwargs]
+    For further information visit https://errors.pydantic.dev/2.14/v/value_error

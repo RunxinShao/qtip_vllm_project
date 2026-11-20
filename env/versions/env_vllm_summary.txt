@@ -1,0 +1,4 @@
+vllm==0.32.0
+torch==2.13.0+cu129
+cuda_runtime==12.9
+torchcodec==0.16.0+cu129

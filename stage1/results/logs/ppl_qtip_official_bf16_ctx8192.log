@@ -1,0 +1,22 @@
+
+Loading checkpoint shards:   0%|          | 0/4 [00:00<?, ?it/s]
+Loading checkpoint shards:  25%|██▌       | 1/4 [00:00<00:01,  2.45it/s]
+Loading checkpoint shards:  50%|█████     | 2/4 [00:00<00:00,  2.17it/s]
+Loading checkpoint shards:  75%|███████▌  | 3/4 [00:01<00:00,  2.22it/s]
+Loading checkpoint shards: 100%|██████████| 4/4 [00:01<00:00,  3.17it/s]
+Loading checkpoint shards: 100%|██████████| 4/4 [00:01<00:00,  2.75it/s]
+
+Loading checkpoint shards:   0%|          | 0/4 [00:00<?, ?it/s]
+Loading checkpoint shards:  25%|██▌       | 1/4 [00:16<00:50, 16.72s/it]
+Loading checkpoint shards:  50%|█████     | 2/4 [00:31<00:31, 15.68s/it]
+Loading checkpoint shards:  75%|███████▌  | 3/4 [00:44<00:14, 14.42s/it]
+Loading checkpoint shards: 100%|██████████| 4/4 [00:47<00:00,  9.88s/it]
+Loading checkpoint shards: 100%|██████████| 4/4 [00:47<00:00, 11.88s/it]
+Token indices sequence length is longer than the specified maximum sequence length for this model (2436214 > 131072). Running this sequence through the model will result in indexing errors
+
+  0%|          | 0/35 [00:00<?, ?it/s]Starting from v4.46, the `logits` model output will have the same type as the model (except at train time, where it will always be FP32)
+
+I1116 06:07:10.830302 3152656 eval_ppl.py:65] wikitext2 perplexity: 6.499694347381592
+
+  0%|          | 0/256 [00:00<?, ?it/s]
+I1116 06:13:09.790519 3152656 eval_ppl.py:65] c4 perplexity: 8.022490501403809

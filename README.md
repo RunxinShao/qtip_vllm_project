@@ -1,0 +1,60 @@
+# QTIP × vLLM：第 1 阶段（中期汇报）
+
+研究问题：QTIP 这类 trellis 量化在低比特下的质量优势，在 vLLM 高并发 serving 下是否仍然值得它的解码代价？
+基座：Llama-3.1-8B-Instruct。完整计划见上级目录的《QTIP × vLLM 量化项目：完整流程大纲.md》。
+
+**教学文档从 [`docs/00_学习路线.md`](docs/00_学习路线.md) 开始读。**
+
+## 中期结果一览（A100-SXM4-80GB）
+
+**质量**（Wikitext2，ctx 8192）：官方脚本复现 QTIP 论文 Table 8，四个数字与论文的最大差为 0.004。vLLM 管线测出的 BF16 与官方脚本相差 0.001。
+
+| BF16 | QTIP 4-bit | QTIP 3-bit | QTIP 2-bit | AWQ W4（社区，vLLM） |
+|---|---|---|---|---|
+| 6.500 | 6.609 | 6.804 | 7.820 | 6.808 |
+
+**速度**（vLLM 0.32，输入 128 / 输出 512，3 次重复）：AWQ W4 相对 BF16 的 TPOT 加速比从并发 1 时的 2.16× 降到并发 128 时的 1.09×；在 24 GB 显存预算下，KV 容量是 BF16 的 2.22 倍。
+
+**旧代码审查**：[`review/old_code_issues.md`](review/old_code_issues.md)。旧代码无法加载任何官方 QTIP checkpoint，共列出 20 条问题。
+
+**Slides**：[`slides/QTIP_vLLM_midterm.pptx`](slides/QTIP_vLLM_midterm.pptx)（讲稿在备注里）。
+
+## 复现步骤（在 Explorer 上）
+
+```bash
+# 0. 笔记本 -> 集群
+rsync -az --exclude review/old_branch_snapshot ./ explorer:qtip_vllm_project/
+ssh explorer && cd ~/qtip_vllm_project && mkdir -p /scratch/$USER/qtip_vllm/logs
+git clone https://github.com/Cornell-RelaxML/qtip.git /scratch/$USER/qtip_vllm/qtip   # 本项目用 commit e90c668
+
+# 1. 两套环境（CPU 节点上构建）
+sbatch --export=ALL,WHICH=vllm env/build_envs.sbatch     # vLLM 0.32.0+cu129
+sbatch --export=ALL,WHICH=qtip env/build_envs.sbatch     # QTIP 官方：torch 2.4.0 + 自编译 kernel
+
+# 2. 下载模型 + 统一 tokenizer（环境 A 装好后）
+sbatch scripts/download.sbatch
+
+# 3. 实验（GPU）
+sbatch stage1/sbatch/ppl_qtip_official.sbatch    # 官方 eval_ppl.py：BF16 + QTIP 2/3/4
+sbatch stage1/sbatch/ppl_vllm.sbatch             # vLLM 内 PPL：BF16 + AWQ
+sbatch stage1/sbatch/sweep.sbatch                # 并发扫描：BF16 + AWQ
+#    想换卡：sbatch --gres=gpu:a100:1 ...（速度数字必须同卡比较）
+
+# 4. 汇总 + slides（任何有 pandas/matplotlib/python-pptx 的机器）
+python stage1/analyze.py
+python slides/build_deck.py
+```
+
+已知的环境坑（详见 docs/02）：H200/A100 节点驱动只支持到 CUDA 12.8，vLLM 必须用 cu129 构建；torchcodec 要用 0.16.0+cu129；`~/.local` 里的旧 numpy 会遮蔽环境（`PYTHONNOUSERSITE=1`）；集群的 `http_proxy` 会拦截 localhost 请求（`no_proxy`）；社区 GPTQ 模型的 `desc_act=True` 已不被 vLLM 0.32 支持。
+
+## 目录
+
+```
+env/        common.sh（路径与环境变量）· setup_*.sh · versions/（版本记录，交付物）
+scripts/    download_models.sh · prepare_models.py（tokenizer 统一与验证）
+stage1/     dump_ppl_tokens.py · ppl_vllm.py · sweep_serving.sh · analyze.py · sbatch/ · results/ · figures/
+review/     old_code_issues.md · old_branch_snapshot/
+slides/     QTIP_vLLM_midterm.pptx · build_deck.py · email_to_TA_draft.md
+docs/       00–07 教学文档
+```
+

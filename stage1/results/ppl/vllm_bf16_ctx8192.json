@@ -1,0 +1,19 @@
+{
+  "name": "bf16",
+  "model": "/scratch/shao.runx/qtip_vllm/models/Llama-3.1-8B-Instruct",
+  "seqlen": 8192,
+  "backend": "vllm",
+  "vllm_version": "0.32.0",
+  "wikitext2": {
+    "ppl": 6.498651398867669,
+    "avg_nll": 1.8715946782779593,
+    "num_windows": 35,
+    "seconds": 21.3
+  },
+  "c4": {
+    "ppl": 8.022228604833384,
+    "avg_nll": 2.0822162641785944,
+    "num_windows": 256,
+    "seconds": 154.4
+  }
+}

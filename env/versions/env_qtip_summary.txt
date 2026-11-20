@@ -1,0 +1,5 @@
+qtip_commit==e90c6688c8dfae326a3a81b5eb032db7c6680ec0
+torch==2.4.0+cu121
+cuda_runtime==12.1
+transformers==4.45.2
+Build cuda_12.1.r12.1/compiler.32688072_0
