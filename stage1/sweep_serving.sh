@@ -19,8 +19,9 @@ GPU_UTIL=${GPU_UTIL:-0.90}
 KV_PROBE_UTIL=${KV_PROBE_UTIL:-0.30}   # A100-80GB * 0.30 ≈ 24GB，近似一张 24GB 消费级卡的预算
 MAX_LEN=${MAX_LEN:-4096}
 PORT=${PORT:-$((18000 + RANDOM % 1000))}
-OUT=$PROJ/stage1/results/sweep/$NAME
-LOGS=$PROJ/stage1/results/logs
+RESULTS=${RESULTS:-$PROJ/stage1/results}   # 第 2 阶段用 RESULTS=$PROJ/stage2/results
+OUT=$RESULTS/sweep/$NAME
+LOGS=$RESULTS/logs
 mkdir -p "$OUT" "$LOGS"
 
 start_server() {   # start_server <gpu_util> <log>

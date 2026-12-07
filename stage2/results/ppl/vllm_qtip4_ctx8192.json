@@ -1,0 +1,19 @@
+{
+  "name": "qtip4",
+  "model": "/scratch/shao.runx/qtip_vllm/models/Llama-3.1-8b-Instruct-QTIP-4Bit",
+  "seqlen": 8192,
+  "backend": "vllm",
+  "vllm_version": "0.32.0",
+  "wikitext2": {
+    "ppl": 6.606589031577133,
+    "avg_nll": 1.8880674891420548,
+    "num_windows": 35,
+    "seconds": 31.9
+  },
+  "c4": {
+    "ppl": 8.12786543326599,
+    "avg_nll": 2.0952983347524694,
+    "num_windows": 256,
+    "seconds": 238.2
+  }
+}

@@ -5,6 +5,15 @@
 
 **教学文档从 [`docs/00_学习路线.md`](docs/00_学习路线.md) 开始读。**
 
+## 第 2 阶段：QTIP 已接进 vLLM
+
+代码在 vLLM 分支 `qtip`（本地目录 `../vllm-qtip`，基于 v0.32.0，1 个 commit，+500 行）。按存储格式自己重写（官方实现是 GPL），Triton kernel，可直接 `vllm serve relaxml/Llama-3.1-8b-Instruct-QTIP-2Bit`。
+
+- **正确性**：第 0 层全部矩阵解码结果与官方逐位相等（21/21）；vLLM 内 PPL 与官方差 ≤ 0.0025（2/3/4-bit，Wikitext2 与 C4）；kernel 测试与端到端测试通过。
+- **性能**：见 [`docs/10_性能评测与分析.md`](docs/10_性能评测与分析.md) 和 `stage2/results/summary.md`。
+- **讲解**：[`docs/08`](docs/08_QTIP格式与参考实现.md)（格式与参考实现）、[`docs/09`](docs/09_把QTIP接进vLLM.md)（vLLM 集成逐文件讲解）。
+- **PR 草稿**：[`stage2/PR_DESCRIPTION.md`](stage2/PR_DESCRIPTION.md)。
+
 ## 中期结果一览（A100-SXM4-80GB）
 
 **质量**（Wikitext2，ctx 8192）：官方脚本复现 QTIP 论文 Table 8，四个数字与论文的最大差为 0.004。vLLM 管线测出的 BF16 与官方脚本相差 0.001。
@@ -53,8 +62,11 @@ python slides/build_deck.py
 env/        common.sh（路径与环境变量）· setup_*.sh · versions/（版本记录，交付物）
 scripts/    download_models.sh · prepare_models.py（tokenizer 统一与验证）
 stage1/     dump_ppl_tokens.py · ppl_vllm.py · sweep_serving.sh · analyze.py · sbatch/ · results/ · figures/
+stage2/     qtip_reference.py（参考实现）· dump_official_layer.py / check_reference.py（第 1、2 级）
+            debug_vllm_layer.py · bench_kernels.py · bench_official_kernel.py · kernel_lab.py / kernel_ab.py / tune_kernels.py
+            analyze.py · setup_dev_tree.sh / setup_test_venv.sh · sbatch/ · results/ · figures/ · PR_DESCRIPTION.md
 review/     old_code_issues.md · old_branch_snapshot/
 slides/     QTIP_vLLM_midterm.pptx · build_deck.py · email_to_TA_draft.md
-docs/       00–07 教学文档
+docs/       00–10 教学文档
 ```
 

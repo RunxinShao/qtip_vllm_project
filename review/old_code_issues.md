@@ -44,7 +44,7 @@
 
 ## 关于大纲中预先列出的疑点
 
-- "`unpack_trellis` 没有按每权重 K bit、L-bit 窗口重叠解包"：在最终分支里这个函数**根本不存在**（见 #1），问题比预想的更早暴露。新实现直接移植官方 `unpack_trellis`，并用第 1 级测试验证。
+- "`unpack_trellis` 没有按每权重 K bit、L-bit 窗口重叠解包"：在最终分支里这个函数**根本不存在**（见 #1），问题比预想的更早暴露。新实现按格式重写解码（见 docs/08；注意 `unpack_trellis` 不适用于发布的模型），并用第 1 级测试验证。
 - "int32 上移位超过 32 位"：旧分支的 `decode_1mad/2mad/3inst` 已经转成 int64 并做了 `& (2^32-1)` 掩码，与官方一致，**这一条不成立**。新实现解包时状态只有 16 位，int32 足够，但 LCG 乘法 `x * 34038481` 必须在 int64（或 uint32 溢出语义）下计算。
 - "缺少随机 Hadamard 变换"：**确认**（#6）。
 - "测试只检查形状、用随机索引"：**确认**（#17–#19）。
@@ -53,5 +53,6 @@
 
 1. 写参考实现：直接 import 官方 `lib.codebook.bitshift`，给定真实 checkpoint 的一层，输出 Ŵ 和 y。
 2. 插件骨架：`QTIPConfig.from_config` 读 `quip_params`；`create_weights` 按 checkpoint 的名字和形状注册 `trellis/SU/SV/tlut`（都作为带 `weight_loader` 的 parameter），按分片注册。
-3. 移植 `unpack_trellis` + HYB 解码 + Hadamard（复用 `fast_hadamard_transform`），先做 eager 的"解码成 FP16 再 GEMM"。
+3. 按格式自己实现解码 + HYB 码本 + Hadamard，先做 eager 的"解码成 FP16 再 GEMM"。
+   **更正（第 2 阶段）**：官方发布的模型在保存前按 CUDA kernel 的需要重排过，`unpack_trellis` 只适用于没重排的 trellis，直接用在发布模型上顺序是错的。官方推理实际走的是 `decode_compressed` / CUDA kernel。正确的格式见 docs/08。另外，QTIP 是 GPL v3，不能"移植"代码进 vLLM，只能按格式重写。
 4. 逐级跑四级测试，全部通过后再接 CUDA kernel。

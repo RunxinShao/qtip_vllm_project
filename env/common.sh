@@ -32,6 +32,11 @@ export M_QTIP3=$MODELS/Llama-3.1-8b-Instruct-QTIP-3Bit
 export M_QTIP4=$MODELS/Llama-3.1-8b-Instruct-QTIP-4Bit
 export TOKENIZER_DIR=$MODELS/llama31-official-tokenizer
 
+# flashinfer 的采样 kernel 要在第一次用到时现场编译（JIT）：GPU 节点自带的 nvcc 太旧（不认识
+# --compress-mode），换成 CUDA 12.8 模块编出来的又超出节点驱动支持的版本（实测都失败）。
+# 第 2 阶段起改用 vLLM 的 PyTorch 采样器；所有配置同一设置，对比仍然公平。
+export VLLM_USE_FLASHINFER_SAMPLER=0
+
 activate_env() {   # 用法：activate_env $ENV_VLLM
   module load anaconda3/2024.06
   eval "$(conda shell.bash hook)"
