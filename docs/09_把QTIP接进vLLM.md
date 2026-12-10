@@ -64,6 +64,8 @@ _HYB_PARAMS = {"L": 16, "V": 2, "tlut_bits": 9, "decode_mode": "quantlut_sym",
 
 `from_config` 发现任何一项不符（或者 K 不在 2/3/4）就报错。**宁可拒绝，也不能"能加载但算错"**，这正是旧代码的教训（第 6 章 #20）。`split_for_tp=True` 的是 405B 的 TP8 模型，它的 Hadamard 是按 GPU 分块做的，我们没实现，所以明确拒绝。
 
+同样的道理，带非空 `skip_list` 的配置也直接拒绝。Llama-3.1-70B（YAQA 版）和 Llama-3.3-70B 的 checkpoint 写着 `skip_list: ['0_v']`：第 0 层的 v_proj 没量化，存的是普通 fp16 `weight`，而且每个量化矩阵还多存一个 `tp_rank`。我们的方法要求融合层 `qkv_proj` 的三个分片都是 QTIP 格式，也没有 `tp_rank` 这个参数。不检查的话，加载到一半会报 `There is no module or parameter named ...tp_rank`，用户看不出是"格式不支持"。
+
 `get_min_capability() = 80`：kernel 用到 bf16 和 Triton 的一些特性，只在 Ampere 及更新的卡上测过。`get_quant_method` 只给 `LinearBase` 返回 QTIP 方法；embedding 和 lm_head 返回 None，保持 16 位（和官方一致）。
 
 ## 9.4 `create_weights`：融合层的关键
@@ -132,10 +134,25 @@ y = cat(y_s).to(x.dtype)
 |---|---|---|---|
 | 1 | 解码出的 Ŵ 和官方逐位相等 | 21/21 | `stage2/sbatch/dump_ref.sbatch` + `check_ref.sbatch` |
 | 2 | 层输出和官方比 | ≤4.3e-4（参考实现），≈1.6e-3（vLLM 内） | 同上；vLLM 内：`debug_layer.sbatch` |
-| kernel | Triton 解码与纯 PyTorch 解码逐位相等，GEMM 1/3/8 token | 6/6 通过 | `tests/kernels/quantization/test_qtip.py` |
-| 3 | 端到端生成（1 个请求走融合 kernel，16 个走解码+cuBLAS） | 通过 | `tests/quantization/test_qtip.py` |
+| kernel | Triton 解码与纯 PyTorch 解码逐位相等；融合 GEMV 1/3 token 与参考相符 | 6/6 通过（A100、L40S） | `tests/kernels/quantization/test_qtip.py` |
+| 配置 | 不支持的配置（K=5、td_x=8、split_for_tp、skip_list）在解析时就报错 | 4/4 通过 | `tests/quantization/test_qtip.py` |
+| 3 | 端到端生成（1 个请求走融合 kernel，16 个走解码+cuBLAS） | 通过（A100、L40S） | `tests/quantization/test_qtip.py` |
 | 4 | Wikitext2 / C4 perplexity 和官方差 < 0.02 | 最大差 0.0025 | `stage2/sbatch/ppl_qtip_vllm.sbatch` |
 | lint | pre-commit（ruff、mypy、typos、SPDX、测试登记进 CI 等） | 全部通过 | `pre-commit run --files ...` |
+| 回归 | vLLM 自带的、覆盖我们改动路径的测试（见下） | 分支和原版 v0.32.0 完全相同：639 过 / 5 跳过 / 8 失败（8 个都要访问受限的 meta-llama 仓库） | `stage2/sbatch/regression.sbatch`（`MODE=dev` / `MODE=base`） |
+
+回归测试选的是 vLLM 自带测试里会经过我们改动的那些：
+
+| 测试 | 为什么选它 |
+|---|---|
+| `tests/quantization/test_register_quantization_config.py` | 量化方法注册表（我们往里加了 `qtip`） |
+| `tests/quantization/test_quantization_config_args.py`、`test_config_utils.py` | 量化配置的解析和校验 |
+| `tests/config/test_model_arch_config.py`、`tests/test_config.py` | 模型配置加载（我们改了 `get_config`） |
+| `tests/test_quantization_revision_pin.py` | 量化模型的版本固定逻辑 |
+| `tests/transformers_utils/` | `transformers_utils/config.py` 所在的整个目录 |
+| `tests/kernels/quantization/test_hadacore.py` | 我们复用的 Hadamard kernel |
+
+同一批测试在分支和**没改过的** v0.32.0 上各跑一遍，失败列表逐条比较完全一致，所以这 8 个失败是环境原因（集群上的 HuggingFace 账号没有 Llama 受限仓库的权限），不是我们引入的。
 
 | PPL | Wikitext2 vLLM | 官方 | C4 vLLM | 官方 |
 |---|---|---|---|---|
@@ -173,6 +190,19 @@ vLLM 的 AGENTS.md 对 AI 辅助的 PR 有硬性要求，提交前必须做到�
 - **为什么不直接用官方 CUDA kernel？** GPL v3，不能复制。Triton 版本是按格式重写的。
 - **为什么不支持 TP？** QTIP 的 Hadamard 作用在整个输入/输出维上，按 TP 切分后每块要重新定义变换；官方也只为 405B 单独做了 TP8 版本的模型。可以作为后续 PR。
 - **为什么 20/124 阶不支持？** 见第 8 章 8.3 节；要支持得把那两个矩阵的数据加进来。
+- **只能跑 Llama-3.1-8B 吗？** 代码不针对某个模型：任何用 `LinearBase` 的模型都会走 `QTIPLinearMethod`，形状都从 config.json 推出来（9.4 节）。能不能跑取决于有没有 checkpoint、维数是否满足条件。relaxml 发布的 30 个模型逐个核对：
+
+  | checkpoint | 维数（hidden / intermediate） | 状态 |
+  |---|---|---|
+  | Llama-3.1-8B-Instruct 2/3/4-bit | 4096 / 14336（因子 28） | 已验证 |
+  | Llama-2-7B、7B-chat | 4096 / 11008（因子 172） | 应该能跑，未测 |
+  | Llama-2-70B、70B-chat | 8192 / 28672（因子 28） | 应该能跑，未测 |
+  | Llama-3.1-405B-Instruct | 16384 / 53248（因子 52） | 只有 2-bit（约 110 GB）放得进单卡；3/4-bit 要 TP，不支持 |
+  | Llama-2-13B、13B-chat | 5120（因子 20） | 明确报错（20 阶矩阵和 QTIP 的不同） |
+  | Llama-3.1-70B-Instruct（YAQA）、Llama-3.3-70B-Instruct | 有 `skip_list` 和 `tp_rank` | 明确报错（9.3 节）；支持它们需要"融合层里混用 QTIP 和 fp16 分片"，适合单独一个 PR |
+
+  其他架构（Qwen、Mistral 等）没有官方 QTIP checkpoint。MoE 的专家层是 `FusedMoE`，不是 `LinearBase`，需要另写；有"不该量化的线性层"的模型（MoE 路由、视觉塔）也需要先加跳过机制。
+- **vLLM 里不是已经有 Hadamard 变换了吗（QuIP / SpinQuant 那套）？** 有，而且我们复用了它的两块底层：同一个 `ops.hadacore_transform` kernel，以及 compressed-tensors 的那组非 2 的幂 Hadamard 矩阵。没复用的是上层的 `HadamardTransform` 模块（`compressed_tensors/transform/module.py`），原因有两个：它只读 compressed-tensors 的 `transform_config`，QTIP 的 checkpoint 没有这个配置；遇到维数不是 2 的幂时，它直接乘一个稠密的 n×n 矩阵（down_proj 是 14336×14336，每个 token 约 2 亿次乘加），而我们拆成"2 的幂部分用快速变换 + 一个 28×28 小矩阵"。
 - **复杂度**：主代码约 390 行，超过 pr-checklist 里"高复杂度"的 250 行线，PR 描述里要说明理由：新增的是一个自包含的量化格式，不改任何核心文件。
 
 ## 自测题

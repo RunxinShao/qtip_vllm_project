@@ -25,11 +25,12 @@ LOGS=$RESULTS/logs
 mkdir -p "$OUT" "$LOGS"
 
 start_server() {   # start_server <gpu_util> <log>
-  vllm serve "$MODEL" --served-model-name "$NAME" --tokenizer "$TOKENIZER_DIR" \
+  # setsid：server 和它的 EngineCore 子进程在同一个进程组里，stop_server 能一次全部杀掉
+  setsid vllm serve "$MODEL" --served-model-name "$NAME" --tokenizer "$TOKENIZER_DIR" \
     --port $PORT --max-model-len $MAX_LEN --gpu-memory-utilization $1 \
     --no-enable-prefix-caching --seed 0 > "$2" 2>&1 &
   SERVER_PID=$!
-  for i in $(seq 1 180); do                       # 最多等 15 分钟（首次要编译 / 抓 CUDA graph）
+  for i in $(seq 1 360); do                       # 最多等 30 分钟（有的节点读权重很慢，加上编译 / 抓 CUDA graph）
     curl -sf --noproxy "*" http://127.0.0.1:$PORT/health >/dev/null && return 0
     kill -0 $SERVER_PID 2>/dev/null || { echo "server died, see $2"; tail -50 "$2"; return 1; }
     sleep 5
@@ -38,8 +39,9 @@ start_server() {   # start_server <gpu_util> <log>
 }
 stop_server() {
   [ -n "${SERVER_PID:-}" ] || return 0
-  kill $SERVER_PID 2>/dev/null; sleep 5; kill -9 $SERVER_PID 2>/dev/null
-  pkill -9 -u $USER -f "vllm serve $MODEL" 2>/dev/null    # 连同 EngineCore 子进程一起清理
+  # 杀整个进程组。只杀 vllm serve 主进程会留下 EngineCore 子进程继续占着显存，
+  # 下一个配置就会因为显存不足起不来（实测踩坑）
+  kill -- -$SERVER_PID 2>/dev/null; sleep 5; kill -9 -- -$SERVER_PID 2>/dev/null
   wait $SERVER_PID 2>/dev/null; SERVER_PID=""; sleep 3
 }
 trap stop_server EXIT

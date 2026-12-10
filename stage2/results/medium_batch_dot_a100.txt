@@ -1,0 +1,13 @@
+== medium batch: fused decode + tl.dot vs dequantize + cuBLAS
+bits=2 4096x4096 M=8: dequant+cuBLAS   75.7 us | fused dot   51.2 us (RT=2 TJ=4 BN=16 w=4) -> 1.48x
+bits=2 4096x4096 M=16: dequant+cuBLAS   75.2 us | fused dot   70.4 us (RT=2 TJ=4 BN=16 w=4) -> 1.07x
+bits=2 4096x4096 M=64: dequant+cuBLAS   76.9 us | fused dot  344.6 us (RT=2 TJ=4 BN=64 w=4) -> 0.22x
+bits=2 14336x4096 M=8: dequant+cuBLAS  269.4 us | fused dot  158.2 us (RT=2 TJ=4 BN=16 w=4) -> 1.70x
+bits=2 14336x4096 M=16: dequant+cuBLAS  272.5 us | fused dot  219.5 us (RT=2 TJ=4 BN=16 w=4) -> 1.24x
+bits=2 14336x4096 M=64: dequant+cuBLAS  272.0 us | fused dot 1126.5 us (RT=2 TJ=4 BN=64 w=4) -> 0.24x
+bits=4 4096x4096 M=8: dequant+cuBLAS   79.3 us | fused dot   52.6 us (RT=2 TJ=4 BN=16 w=4) -> 1.51x
+bits=4 4096x4096 M=16: dequant+cuBLAS   79.0 us | fused dot   70.7 us (RT=2 TJ=4 BN=16 w=4) -> 1.12x
+bits=4 4096x4096 M=64: dequant+cuBLAS   81.1 us | fused dot  345.4 us (RT=2 TJ=4 BN=64 w=4) -> 0.23x
+bits=4 14336x4096 M=8: dequant+cuBLAS  273.9 us | fused dot  161.6 us (RT=2 TJ=4 BN=16 w=4) -> 1.69x
+bits=4 14336x4096 M=16: dequant+cuBLAS  276.1 us | fused dot  223.5 us (RT=2 TJ=4 BN=16 w=4) -> 1.24x
+bits=4 14336x4096 M=64: dequant+cuBLAS  276.8 us | fused dot 1137.1 us (RT=2 TJ=4 BN=64 w=4) -> 0.24x

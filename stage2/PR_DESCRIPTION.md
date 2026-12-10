@@ -18,8 +18,11 @@ Closes #11416 (closed as stale; feature request for QTIP).
 ## Design
 
 - `QTIPConfig` accepts only the format the published checkpoints use (HYB code,
-  L=16, V=2, 9-bit codebook, 16x16 tiles, K in 2..4) and rejects anything else
-  (including the per-GPU-Hadamard `TP8` checkpoints).
+  L=16, V=2, 9-bit codebook, 16x16 tiles, K in 2..4) and rejects anything else,
+  including the per-GPU-Hadamard `TP8` checkpoints and checkpoints with
+  unquantized layers (`skip_list`, e.g. Llama-3.3-70B, whose layer-0 `v_proj`
+  is FP16 inside the fused `qkv_proj`). These fail at config parsing instead of
+  with a weight-loading error.
 - The checkpoints have no `quantization_config`; `get_config` maps their
   `quip_params` to `{"quant_method": "qtip", ...}` (4 lines, next to the
   analogous ModelOpt `hf_quant_config.json` fallback). No core files touched.
@@ -36,6 +39,11 @@ Closes #11416 (closed as stale; feature request for QTIP).
   QTIP picks the factor as 4 x the odd part of the dimension; compressed-tensors
   ships identical matrices for all QTIP factors except 20 and 124, so dimensions
   needing those (e.g. Llama 2 13B, hidden 5120) are rejected with a clear error.
+  The compressed-tensors `HadamardTransform` module (QuIP/SpinQuant-style
+  transforms) is not reused: it is configured by a compressed-tensors
+  `transform_config` that QTIP checkpoints do not have, and for non-power-of-2
+  sizes it multiplies by a dense n x n matrix (14336 x 14336 for `down_proj`)
+  instead of using the fast transform.
 - Only the decode+matmul is a custom op (it branches on the token count);
   the elementwise work around it is left to torch.compile to fuse.
 
@@ -43,7 +51,7 @@ Closes #11416 (closed as stale; feature request for QTIP).
 
 ```bash
 pytest tests/kernels/quantization/test_qtip.py      # Triton decode vs PyTorch decode
-pytest tests/quantization/test_qtip.py              # e2e generation, fused and dequant paths
+pytest tests/quantization/test_qtip.py              # config rejection; e2e generation, fused and dequant paths
 pre-commit run --files <changed files>
 ```
 
@@ -64,8 +72,11 @@ Out-of-tree validation against the reference implementation (not part of this PR
 
 ## Test Result
 
-- `tests/kernels/quantization/test_qtip.py`: 6 passed; `tests/quantization/test_qtip.py`: 1 passed (A100).
-- Regression suites: TODO
+- `tests/kernels/quantization/test_qtip.py`: 6 passed; `tests/quantization/test_qtip.py`: 5 passed
+  (L40S; the kernel and generation tests also passed on A100).
+- Regression suites: 639 passed, 5 skipped, 8 failed on this branch; the same
+  639 / 5 / 8 on unmodified v0.32.0. The 8 failures are identical on both and
+  all need gated `meta-llama/*` repos that the test machine cannot access.
 - Perplexity (ctx 8192, same token windows as the reference `eval_ppl.py`):
 
 | | Wikitext2 vLLM | reference | C4 vLLM | reference |
@@ -74,18 +85,44 @@ Out-of-tree validation against the reference implementation (not part of this PR
 | QTIP 3-bit | 6.8035 | 6.8039 | 8.3138 | 8.3145 |
 | QTIP 4-bit | 6.6066 | 6.6091 | 8.1279 | 8.1280 |
 
-- Performance: TODO (A100 serving sweep vs BF16 and AWQ-Marlin, L40S batch 1).
-  Per-layer A100 numbers (torch.compile, 1 token): 2-bit Llama-3.1-8B decoder
-  layer 262 us vs 286 us BF16; the fused 2-bit kernel reaches 17.7 us on a
-  4096x4096 matrix vs 12.6 us for the reference CUDA kernel.
+- Performance, L40S, `vllm serve` + `vllm bench serve`, concurrency 1,
+  input 128 / output 512, Llama-3.1-8B-Instruct:
+
+| | bits/weight | Wikitext2 PPL | TPOT (ms) | vs BF16 | TTFT (ms) |
+|---|---|---|---|---|---|
+| BF16 | 16 | 6.50 | 21.26 | 1.00x | 31 |
+| AWQ W4 (Marlin) | 4.16 | 6.81 | 7.56 | 2.81x | 18 |
+| QTIP 4-bit | 4 | 6.61 | 9.01 | 2.36x | 58 |
+| QTIP 3-bit | 3 | 6.80 | 8.87 | 2.40x | 58 |
+| QTIP 2-bit | 2 | 7.82 | 7.28 | 2.92x | 57 |
+
+  Linear layers of one decoder layer, 1 token, torch.compile (us):
+
+| | BF16 | QTIP 2-bit | QTIP 3-bit | QTIP 4-bit |
+|---|---|---|---|---|
+| A100 80GB | 286 | 261 | 397 | 344 |
+| L40S | 589 | 145 | 177 | 183 |
+
+  Decoding the trellis is compute-bound (on A100 the reference CUDA kernel
+  is as fast at 4 bits as at 2 bits), so QTIP gains most on GPUs with low
+  memory bandwidth relative to compute. The fused 2-bit kernel takes 17.7 us on
+  a 4096x4096 matrix on A100 vs 12.6 us for the reference CUDA kernel. A100
+  serving sweep (concurrency 1-128): TODO.
 
 ## Limitations / follow-ups
 
-- No tensor parallelism; no `TP8` checkpoints; no 20/124 Hadamard factors.
+- Tested with Llama-3.1-8B-Instruct 2/3/4-bit. The other published Llama 2
+  7B/70B and Llama-3.1-405B 2-bit checkpoints use the same format and supported
+  Hadamard factors (172, 28, 52) but were not run.
+- No tensor parallelism; no `TP8` checkpoints; no 20/124 Hadamard factors
+  (Llama 2 13B); no checkpoints with `skip_list` (Llama-3.1-70B YAQA,
+  Llama-3.3-70B), which would need mixed QTIP/FP16 shards in fused layers.
 - Steps with more than 4 tokens decode every weight matrix on each step, so
   high-concurrency throughput is below BF16 (same as the reference
-  implementation's batch > 1 path). A fused decode+GEMM for medium batches is a
-  natural follow-up.
+  implementation's batch > 1 path). A fused decode + `tl.dot` kernel was
+  prototyped: 1.5-1.7x faster than decode + cuBLAS at 8 tokens, 1.1-1.2x at 16,
+  4x slower at 64 (A100), because every token block re-decodes the weights. Not
+  included; a split-K, decode-once-per-tile design could be a follow-up.
 
 ## AI assistance
 

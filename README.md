@@ -1,4 +1,4 @@
-# QTIP × vLLM：第 1 阶段（中期汇报）
+# QTIP × vLLM
 
 研究问题：QTIP 这类 trellis 量化在低比特下的质量优势，在 vLLM 高并发 serving 下是否仍然值得它的解码代价？
 基座：Llama-3.1-8B-Instruct。完整计划见上级目录的《QTIP × vLLM 量化项目：完整流程大纲.md》。
@@ -7,12 +7,13 @@
 
 ## 第 2 阶段：QTIP 已接进 vLLM
 
-代码在 vLLM 分支 `qtip`（本地目录 `../vllm-qtip`，基于 v0.32.0，1 个 commit，+500 行）。按存储格式自己重写（官方实现是 GPL），Triton kernel，可直接 `vllm serve relaxml/Llama-3.1-8b-Instruct-QTIP-2Bit`。
+**代码**：[`RunxinShao/vllm` 的 `qtip` 分支](https://github.com/RunxinShao/vllm/tree/qtip)（基于 v0.32.0，1 个 commit，8 个文件 +520 行，[完整 diff](https://github.com/RunxinShao/vllm/commit/47ebd7b91d92d5139c31f915b01dda3a0f2d5296)）。按存储格式自己重写（官方实现是 GPL），Triton kernel，可直接 `vllm serve relaxml/Llama-3.1-8b-Instruct-QTIP-2Bit`。
 
-- **正确性**：第 0 层全部矩阵解码结果与官方逐位相等（21/21）；vLLM 内 PPL 与官方差 ≤ 0.0025（2/3/4-bit，Wikitext2 与 C4）；kernel 测试与端到端测试通过。
-- **性能**：见 [`docs/10_性能评测与分析.md`](docs/10_性能评测与分析.md) 和 `stage2/results/summary.md`。
-- **讲解**：[`docs/08`](docs/08_QTIP格式与参考实现.md)（格式与参考实现）、[`docs/09`](docs/09_把QTIP接进vLLM.md)（vLLM 集成逐文件讲解）。
-- **PR 草稿**：[`stage2/PR_DESCRIPTION.md`](stage2/PR_DESCRIPTION.md)。
+- **正确性**：第 0 层全部矩阵解码结果与官方逐位相等（21/21）；vLLM 内 PPL 与官方差 ≤ 0.0025（2/3/4-bit，Wikitext2 与 C4）；kernel 测试、配置测试、端到端测试通过；vLLM 自带的相关回归测试和原版 v0.32.0 结果完全一致。
+- **性能**（L40S，batch 1，TPOT）：BF16 21.3 ms，AWQ 4-bit 7.6 ms，QTIP 2-bit **7.3 ms（2.9×）**，3-bit 8.9 ms，4-bit 9.0 ms。A100 上 batch 1 时 2-bit 只和 BF16 打平；并发一高 QTIP 在哪张卡上都比 BF16 慢。原因和完整分析见 [`docs/10`](docs/10_性能评测与分析.md)；A100/H200 的完整并发扫描还在集群排队。
+- **支持哪些模型**：见 [`docs/09`](docs/09_把QTIP接进vLLM.md) 9.10 节的表。
+- **讲解**：[`docs/08`](docs/08_QTIP格式与参考实现.md)（格式与参考实现）、[`docs/09`](docs/09_把QTIP接进vLLM.md)（vLLM 集成逐文件讲解）、[`stage2/incoherence_demo.py`](stage2/incoherence_demo.py)（Hadamard 旋转的 numpy 小实验，不需要 GPU）。
+- **PR 草稿**：[`stage2/PR_DESCRIPTION.md`](stage2/PR_DESCRIPTION.md)（还没提交给 vLLM 官方）。
 
 ## 中期结果一览（A100-SXM4-80GB）
 
@@ -64,7 +65,7 @@ scripts/    download_models.sh · prepare_models.py（tokenizer 统一与验证�
 stage1/     dump_ppl_tokens.py · ppl_vllm.py · sweep_serving.sh · analyze.py · sbatch/ · results/ · figures/
 stage2/     qtip_reference.py（参考实现）· dump_official_layer.py / check_reference.py（第 1、2 级）
             debug_vllm_layer.py · bench_kernels.py · bench_official_kernel.py · kernel_lab.py / kernel_ab.py / tune_kernels.py
-            analyze.py · setup_dev_tree.sh / setup_test_venv.sh · sbatch/ · results/ · figures/ · PR_DESCRIPTION.md
+            incoherence_demo.py · analyze.py · setup_dev_tree.sh / setup_test_venv.sh · sbatch/ · results/ · figures/ · PR_DESCRIPTION.md
 review/     old_code_issues.md · old_branch_snapshot/
 slides/     QTIP_vLLM_midterm.pptx · build_deck.py · email_to_TA_draft.md
 docs/       00–10 教学文档

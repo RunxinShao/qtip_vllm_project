@@ -98,7 +98,7 @@ def kernel_report(gpu):
              "| bits | tokens | BF16 | QTIP | QTIP/BF16 |", "|---|---|---|---|---|"]
     tot = df.groupby(["bits", "M"])[["bf16", "compiled"]].sum().reset_index()
     for _, r in tot.iterrows():
-        lines.append(f"| {r.bits} | {r.M} | {r.bf16:.0f} | {r.compiled:.0f} | {r.compiled / r.bf16:.2f} |")
+        lines.append(f"| {int(r.bits)} | {int(r.M)} | {r.bf16:.0f} | {r.compiled:.0f} | {r.compiled / r.bf16:.2f} |")
     fig, ax = plt.subplots(figsize=(6, 4))
     for bits, g in tot.groupby("bits"):
         ax.plot(g.M, g.bf16 / g.compiled, "o-", color=COLOR[f"qtip{bits}"], label=f"QTIP {bits}-bit")
@@ -130,7 +130,7 @@ def ppl_report():
 
 if __name__ == "__main__":
     out = ppl_report()
-    for gpu in ("a100", "l40s"):
+    for gpu in ("a100", "h200", "l40s"):
         out += kernel_report(gpu) + sweep_report(gpu)
     (RES / "summary.md").write_text("\n".join(out))
     print("\n".join(out))
