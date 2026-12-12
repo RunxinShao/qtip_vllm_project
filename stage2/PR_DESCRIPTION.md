@@ -106,8 +106,24 @@ Out-of-tree validation against the reference implementation (not part of this PR
   Decoding the trellis is compute-bound (on A100 the reference CUDA kernel
   is as fast at 4 bits as at 2 bits), so QTIP gains most on GPUs with low
   memory bandwidth relative to compute. The fused 2-bit kernel takes 17.7 us on
-  a 4096x4096 matrix on A100 vs 12.6 us for the reference CUDA kernel. A100
-  serving sweep (concurrency 1-128): TODO.
+  a 4096x4096 matrix on A100 vs 12.6 us for the reference CUDA kernel.
+
+  A100-SXM4 80GB, same workload, concurrency 1-128 (TPOT in ms, mean of 3 runs,
+  std < 0.2 ms; speedup over BF16 in parentheses):
+
+| concurrency | BF16 | AWQ W4 | QTIP 4-bit | QTIP 3-bit | QTIP 2-bit |
+|---|---|---|---|---|---|
+| 1 | 10.79 | 5.00 (2.16x) | 11.13 (0.97x) | 15.06 (0.72x) | 10.76 (1.00x) |
+| 4 | 10.92 | 5.31 (2.06x) | 24.42 (0.45x) | 31.36 (0.35x) | 22.60 (0.48x) |
+| 16 | 11.83 | 6.40 (1.85x) | 36.02 (0.33x) | 35.51 (0.33x) | 35.84 (0.33x) |
+| 64 | 17.58 | 13.08 (1.34x) | 39.98 (0.44x) | 39.73 (0.44x) | 39.95 (0.44x) |
+| 128 | 21.65 | 20.04 (1.08x) | 46.68 (0.46x) | 46.25 (0.47x) | 46.40 (0.47x) |
+
+  With more than 4 tokens per step every weight matrix is decoded once per
+  step (about 24 ms for the whole model on A100, independent of the bit
+  width), so QTIP is 2-3x slower than BF16 at concurrency >= 16. At a 24 GB
+  memory budget QTIP 2-bit holds 2.34x the KV cache tokens of BF16
+  (AWQ: 2.22x).
 
 ## Limitations / follow-ups
 
