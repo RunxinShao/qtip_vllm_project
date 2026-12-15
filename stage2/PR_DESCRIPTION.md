@@ -123,7 +123,23 @@ Out-of-tree validation against the reference implementation (not part of this PR
   step (about 24 ms for the whole model on A100, independent of the bit
   width), so QTIP is 2-3x slower than BF16 at concurrency >= 16. At a 24 GB
   memory budget QTIP 2-bit holds 2.34x the KV cache tokens of BF16
-  (AWQ: 2.22x).
+  (AWQ: 2.22x; on H200 2.72x and 2.57x).
+
+  H200 141GB, same workload (TPOT in ms, mean of 3 runs, std <= 0.32 ms):
+
+| concurrency | BF16 | AWQ W4 | QTIP 4-bit | QTIP 3-bit | QTIP 2-bit |
+|---|---|---|---|---|---|
+| 1 | 5.04 | 3.96 (1.27x) | 7.13 (0.71x) | 9.51 (0.53x) | 7.46 (0.68x) |
+| 4 | 5.05 | 4.02 (1.25x) | 15.62 (0.32x) | 20.15 (0.25x) | 15.62 (0.32x) |
+| 16 | 5.28 | 4.33 (1.22x) | 19.52 (0.27x) | 18.40 (0.29x) | 19.66 (0.27x) |
+| 64 | 6.75 | 6.89 (0.98x) | 21.32 (0.32x) | 20.16 (0.33x) | 21.47 (0.31x) |
+| 128 | 8.61 | 8.81 (0.98x) | 23.46 (0.37x) | 22.20 (0.39x) | 23.30 (0.37x) |
+
+  The 2-bit speedup at concurrency 1 goes from 2.92x (L40S, 0.86 TB/s) to
+  1.00x (A100, 2.0 TB/s) to 0.68x (H200, 4.8 TB/s): BF16 scales with memory
+  bandwidth, trellis decoding with compute. The per-step decode overhead at
+  concurrency >= 16 is about 14 ms on H200. QTIP is for memory- or
+  bandwidth-limited deployments, not for high-bandwidth datacenter GPUs.
 
 ## Limitations / follow-ups
 
