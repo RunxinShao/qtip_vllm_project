@@ -8,7 +8,7 @@
 ## Final results (CS 6180 final project, team 9, poster #21)
 
 - **Write-up:** [`final/report/QTIP_vLLM_report.pdf`](final/report/QTIP_vLLM_report.pdf) (16 pages; source `final/report/report.html`)
-- **Poster:** the printed poster #21 (36 × 24 in) was submitted to the course folder on Dec 11. A longer version with the later results is [`final/poster/QTIP_vLLM_poster.pdf`](final/poster/QTIP_vLLM_poster.pdf), with a pitch script in [`final/poster/pitch_script.md`](final/poster/pitch_script.md).
+- **Poster:** the printed poster #21 (36 × 24 in) was submitted to the course folder on Dec 11. A longer version with the later results is [`final/poster/QTIP_vLLM_poster.pdf`](final/poster/QTIP_vLLM_poster.pdf).
 - **Everything else** (analysis code, figures, downstream evaluation, rented-GPU scripts): [`final/README.md`](final/README.md).
 
 Main findings (Llama-3.1-8B-Instruct, vLLM 0.32):
@@ -98,6 +98,6 @@ stage2/     qtip_reference.py（参考实现）· dump_official_layer.py / check
 review/     old_code_issues.md · old_branch_snapshot/
 slides/     QTIP_vLLM_midterm.pptx · build_deck.py · email_to_TA_draft.md
 docs/       00–10 教学文档
-final/      期末交付物：report/ · poster/ · slides/ · figures/ · analysis/ · eval/ · cloud/ · DISCUSSION.md
+final/      期末交付物：report/ · poster/ · figures/ · analysis/ · eval/ · cloud/ · tools/
 ```
 

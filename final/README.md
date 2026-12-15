@@ -8,10 +8,7 @@ rented GPU (`cloud/`).
 | Path | What it is |
 |---|---|
 | `poster/QTIP_vLLM_poster.pdf` | Poster, 48 × 36 in landscape (source: `poster/poster.html`) |
-| `poster/pitch_script.md` | 60-second and 3-minute pitch (three speakers) plus Q&A preparation |
 | `report/QTIP_vLLM_report.pdf` | Final report draft (source: `report/report.html`) |
-| `slides/QTIP_vLLM_slides.pdf` | 12-slide 16:9 deck, in case the final is a talk (source: `slides/slides.html`) |
-| `slides/talk_script.md` | About 9-minute talk script for the deck, three speakers |
 | `figures/` | All figures as PNG (report) and SVG (poster) |
 | `analysis/data.py` | Loaders for the measured results in the repository |
 | `analysis/perf_model.py` | Section 8 of the report: composition check, cross-GPU roofline model, and its out-of-sample test on the RTX 4090 |
@@ -23,7 +20,6 @@ rented GPU (`cloud/`).
 | `cloud/` | one-command runner for a rented GPU (evals, kernels, sweep) while the cluster is down; see `cloud/README.md` |
 | `tools/render.py` | HTML → PDF for poster and report (headless Edge or Chrome) |
 | `tools/pdf2png.ps1` | Windows only: rasterize PDF pages to PNG for a visual check |
-| `DISCUSSION.md` | Open questions for the team (in Chinese) |
 
 ## Rebuild everything (CPU only, about 3 minutes)
 
@@ -33,7 +29,7 @@ python final/analysis/perf_model.py
 python final/analysis/tcq_demo.py
 python final/analysis/incoherence_ablation.py
 python final/analysis/make_figures.py
-python final/tools/render.py all              # poster, report, slides; needs Edge or Chrome
+python final/tools/render.py all              # poster and report; needs Edge or Chrome
 ```
 
 ## Run the pending experiments (Explorer)

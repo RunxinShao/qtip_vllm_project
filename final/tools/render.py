@@ -1,6 +1,6 @@
-"""Render the poster, report and slides from HTML to PDF with a headless Chromium browser.
+"""Render the poster and report from HTML to PDF with a headless Chromium browser.
 
-Usage:  python final/tools/render.py poster|report|slides|all [--shot PNG]
+Usage:  python final/tools/render.py poster|report|all [--shot PNG]
 
 Needs Microsoft Edge or Google Chrome. Set BROWSER to override the executable path.
 --shot also saves a screenshot of the poster (for a quick visual check).
@@ -17,7 +17,6 @@ FINAL = Path(__file__).resolve().parents[1]
 TARGETS = {
     "poster": (FINAL / "poster" / "poster.html", FINAL / "poster" / "QTIP_vLLM_poster.pdf"),
     "report": (FINAL / "report" / "report.html", FINAL / "report" / "QTIP_vLLM_report.pdf"),
-    "slides": (FINAL / "slides" / "slides.html", FINAL / "slides" / "QTIP_vLLM_slides.pdf"),
 }
 CANDIDATES = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
