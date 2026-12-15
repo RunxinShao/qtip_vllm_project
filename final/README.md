@@ -2,7 +2,8 @@
 
 Everything for the final poster (Dec 16) and the write-up (Dec 18). All numbers come from measurements
 already in this repository (`stage1/results`, `stage2/results`) or from the scripts below, which recompute
-them. No new GPU experiments were run for this folder.
+them. The only new GPU runs for this folder are the downstream evaluation and the RTX 4090 speed runs, both on a
+rented GPU (`cloud/`).
 
 | Path | What it is |
 |---|---|
