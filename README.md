@@ -5,19 +5,34 @@
 
 **教学文档从 [`docs/00_学习路线.md`](docs/00_学习路线.md) 开始读。**
 
-## 最终结果（期末交付物，见 [`final/`](final/)）
+## Final results (CS 6180 final project, team 9, poster #21)
 
-- **报告**：[`final/report/QTIP_vLLM_report.pdf`](final/report/QTIP_vLLM_report.pdf)（16 页）
-- **海报**：[`final/poster/QTIP_vLLM_poster.pdf`](final/poster/QTIP_vLLM_poster.pdf)（48 × 36 in），讲解稿 [`pitch_script.md`](final/poster/pitch_script.md)
-- **幻灯片**：[`final/slides/QTIP_vLLM_slides.pdf`](final/slides/QTIP_vLLM_slides.pdf)（12 页），讲稿 [`talk_script.md`](final/slides/talk_script.md)
-- 分析代码、图、下游评测和云端脚本见 [`final/README.md`](final/README.md)；待组内讨论的问题见 [`final/DISCUSSION.md`](final/DISCUSSION.md)。
+- **Write-up:** [`final/report/QTIP_vLLM_report.pdf`](final/report/QTIP_vLLM_report.pdf) (16 pages; source `final/report/report.html`)
+- **Poster:** the printed poster #21 (36 × 24 in) was submitted to the course folder on Dec 11. A longer version with the later results is [`final/poster/QTIP_vLLM_poster.pdf`](final/poster/QTIP_vLLM_poster.pdf), with a pitch script in [`final/poster/pitch_script.md`](final/poster/pitch_script.md).
+- **Everything else** (analysis code, figures, downstream evaluation, rented-GPU scripts): [`final/README.md`](final/README.md).
 
-主要结论：
+Main findings (Llama-3.1-8B-Instruct, vLLM 0.32):
 
-- **质量**：QTIP 3-bit 的困惑度和 ARC-Challenge、GSM8K 准确率与 AWQ 4-bit 持平，比特数少 28%；QTIP 4-bit 在 ARC-Challenge 上与 BF16 相差不到 0.4 个百分点；2-bit 的困惑度只升高 20%，GSM8K 却掉 25 个百分点。
-- **显存**：24 GB 预算下，QTIP 2-bit 能放下的 KV cache token 数是 BF16 的 2.3–3.0 倍。
-- **速度**：batch 1 时 QTIP 2-bit 在 L40S 上比 BF16 快 2.92 倍，在 RTX 4090 上快 2.52 倍，在 A100 上只是打平；并发 ≥ 4 时在 A100 上降到 BF16 的 0.33–0.48 倍，因为解码工作没有被 batch 摊薄。
-- **性能模型**：把实测 kernel 时间代入 BF16 的单步时间即可预测端到端 TPOT（2/3-bit 在 A100、L40S 上误差 ≤ 7.7%，在 RTX 4090 上 ≤ 11%）。roofline 模型在测 RTX 4090 之前就预测 QTIP 2-bit 是 BF16 的 2.32–2.77 倍、AWQ 的 0.84–0.98 倍，实测为 2.52 倍和 0.93 倍。
+- **Quality.** QTIP 3-bit matches AWQ 4-bit in perplexity and in ARC-Challenge and GSM8K accuracy with 28% fewer bits. QTIP 4-bit stays within 0.4 points of BF16 on ARC-Challenge. QTIP 2-bit loses 25 points on GSM8K although its perplexity rises by only 20%.
+- **Memory.** Within 24 GB, QTIP 2-bit fits 2.3–3.0× as many KV-cache tokens as BF16.
+- **Speed.** At batch 1, QTIP 2-bit is 2.92× faster than BF16 on an L40S and 2.52× faster on an RTX 4090, but only ties BF16 on an A100. With four or more concurrent requests it falls to 0.33–0.48× BF16 on the A100, because its decoding work is not shared across the batch.
+- **Performance model.** Substituting measured kernel times into the BF16 step time predicts the end-to-end time per output token within 7.7% (2/3-bit, A100 and L40S) and within 11% on an RTX 4090. A roofline-style model fixed before the RTX 4090 was measured predicted QTIP 2-bit at 2.32–2.77× BF16 and 0.84–0.98× AWQ there; we measured 2.52× and 0.93×.
+
+## Install, headline result in one command, data sources
+
+- **Install.** On Explorer, steps 0–2 of "复现步骤" below build the two environments and download the models. Without the cluster, one command on any Linux GPU machine with compute capability ≥ 8.0 and ≥ 24 GB of memory sets up the environment, downloads and checksums the models, and runs the evaluations, kernel benchmarks and serving sweep: `bash final/cloud/run_all.sh` (details in [`final/cloud/README.md`](final/cloud/README.md)).
+- **Headline result** (QTIP 2-bit is 2.9× faster than BF16 for one user on an L40S):
+
+  ```bash
+  sbatch --gres=gpu:l40s:1 --export=ALL,TAG=l40s,CONCURRENCIES=1 stage2/sbatch/sweep_all.sbatch   # writes stage2/results/l40s/
+  ```
+
+  Every table and figure of the write-up can then be recomputed on a CPU from the measurements in this repository: see "Rebuild everything" in [`final/README.md`](final/README.md).
+- **Data.**
+  - Models (Hugging Face, downloaded by [`scripts/download_models.sh`](scripts/download_models.sh)): `unsloth/Meta-Llama-3.1-8B-Instruct` (BF16; its safetensors shards are byte-identical to meta-llama's), `relaxml/Llama-3.1-8b-Instruct-QTIP-{2,3,4}Bit` (the official QTIP checkpoints), `hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4`.
+  - Datasets: Wikitext-2 and C4 for perplexity ([`stage1/dump_ppl_tokens.py`](stage1/dump_ppl_tokens.py)); `allenai/ai2_arc` (ARC-Challenge) and `openai/gsm8k` for downstream accuracy ([`final/eval/downstream.py`](final/eval/downstream.py)).
+  - Serving workload: random prompts, 128 input and 512 output tokens ([`stage1/sweep_serving.sh`](stage1/sweep_serving.sh)).
+- **From a number to its file.** Appendix A of the write-up maps each section to the script that produces it. Raw measurements are in `stage1/results/`, `stage2/results/{a100,l40s,rtx4090}/` and `final/eval/results/`; analysis outputs are in `final/analysis/out/`.
 
 ## 第 2 阶段：QTIP 已接进 vLLM
 

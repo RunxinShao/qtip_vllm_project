@@ -9,7 +9,7 @@ the poster session use `final/poster/pitch_script.md`. Speaker assignment is sug
 ## Speaker A: slides 1–4 (about 3 min)
 
 **Slide 1, title (15 s).**
-> Hi, we are Runxin, Xiaoyao and Yanzhe. Our project brings QTIP, one of the most accurate low-bit weight
+> Hi, we are Runxin, Yanzhe and Xiaoyao. Our project brings QTIP, one of the most accurate low-bit weight
 > formats, into vLLM, and asks what it actually costs to serve.
 
 **Slide 2, why quantize (60 s).**
