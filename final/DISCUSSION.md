@@ -1,7 +1,9 @@
 # 需要讨论的问题（QTIP × vLLM 期末）
 
 > 本文件记录在完善期末材料时遇到的、需要你或队友决定的事情。每条写清楚：问题是什么、我目前怎么处理的、需要谁拍板。
-> 所有新增内容都在 `final/` 目录里，**没有提交、也没有推送**到 Runxin 的仓库。
+> 所有新增内容都在 `final/` 目录里，12/15 已推送到 main（提交 de69388、012802f）。
+>
+> **12/15 更新，还需要解决的只有这些：**① 报告 Contributions 段（三人确认真实分工）；② 课程要求：poster 尺寸/模板、报告格式和页数、课号和作者顺序、AI 使用声明、期末是 poster 还是讲解（等 Canvas 上的要求）；③ poster 讲解分工。其余是可选项（A.2、A.6、B.3、B.4、B.6、B.7、C.3、F.3.1），或者已经解决（B.5、D.1–D.4、C.2、F.3）。
 > 所有图表和文字里的数字都来自仓库里已有的测量结果（`stage1/results`、`stage2/results`），或来自 `final/analysis/` 里能复现的计算。我没有编造任何实验数据。
 
 ## 这次做了什么（一览）
@@ -54,7 +56,7 @@
    - `perf_model.py` 里新加的 `headroom()`：如果有一个"每步只解码一次、所有 token 共用"的理想 kernel，A100 上 4–128 并发能快 2.2–3.2 倍，但也只能和 BF16 打平。这是一个乐观上界（模型），不是实测。
    这些是我新做的，Runxin 和 Xiaoyao 还没看过。请他们检查一下方法是否站得住。
 4. **4-bit 的组合误差偏大（+13–15%）。** docs/10 里写了 "QTIP 4-bit 那一列 torch.compile 没生效，实际会再小 15–30 µs"，这能解释一部分；但在并发 128 时差距约 0.22 ms/层，远大于 15–30 µs，报告里写的是 "部分原因已知、剩余部分尚未解释"。需要 Runxin 看一下 4-bit 的 kernel benchmark。
-5. **要不要把 `final/` 提交到仓库？** 如果要，建议开一个分支（比如 `final-deliverables`）交给 Runxin 合并，不要直接推 main。
+5. ~~**要不要把 `final/` 提交到仓库？**~~ **已解决**：12/15 按用户决定直接推到 main（提交 de69388）。
 6. **给上游 vLLM 提 PR。** `stage2/PR_DESCRIPTION.md` 已经写好了。提不提、什么时候提、以谁的名义提，需要 Runxin 决定。
 7. **GPTQ 对比。** 期中幻灯片的 Q3 写的是 "和 AWQ、GPTQ 比"，但仓库里只有 AWQ 的结果（`env/common.sh` 里有 `M_GPTQ4` 路径，可能已经下载了）。现在 poster 和报告都只和 AWQ 比。要不要补 GPTQ 的 perplexity 和速度？`final/eval/downstream.sbatch` 已经支持 `CONFIGS=gptq4`。
 8. **课程关于 AI 工具使用的规定。** `final/` 里的分析、图、poster、报告草稿是在 AI 助手（Claude）帮助下完成的。如果课程要求声明 AI 使用，需要在报告的 Acknowledgements 里加一句。请你确认课程政策。
@@ -62,7 +64,7 @@
 
 ## C. 实验与集群
 
-1. **Explorer 集群还没恢复**（12/12 起 MGHPCC 冷却故障，12/14 19:06 EST 最后一次查看时 courses-gpu 14 个节点全部 down，gpu-short 也是 down/drain）。所以这次没有跑任何新的 GPU 实验。
+1. **Explorer 集群还没恢复**（12/12 起 MGHPCC 冷却故障，12/14 19:06 EST 最后一次查看时 courses-gpu 14 个节点全部 down，gpu-short 也是 down/drain）。所以 Explorer 上没有跑新实验；下游评测和 RTX 4090 测速改在租用的 GPU 上跑（见 C.2、F.3）。
 2. **Q3 下游任务评测：12/15 已经在租用的 RTX 4090 上跑完**（Vast.ai，脚本 `final/cloud/run_all.sh`，结果在 `final/eval/results/rtx4090/`，配对检验用 `final/analysis/downstream_stats.py`）。
    - 结果：
 
@@ -87,7 +89,9 @@
 4. **H200 测量**（如果 A.2 决定保留预测）。（更正：我之前担心 H200 驱动 570.86 跑不了 cu129，其实 `env/setup_vllm_env.sh` 里写明了正是为此选的 cu129 构建，CUDA 12.x 小版本兼容，没问题。H200 扫描没跑成只是因为排队。）
 5. **我的 HW3 作业（12632099）还在排队。**HW3 已在租用的 V100-SXM2-32GB 上运行。拿到结果后应该在集群上 `scancel 12632099`，免得集群恢复后又白跑 8 小时。
 
-## D. 我在仓库里发现的小问题（建议 Runxin 修）
+## D. 我在仓库里发现的小问题（12/15 已全部处理）
+
+> D.1、D.2 已按代码（提交 47ebd7b）改正 `docs/09`；D.3 的 BF16 例子已补进 `docs/10` 10.4 节的 L2 说明；D.4 在 `docs/10` 10.1 节本来就写了。
 
 1. `docs/09_把QTIP接进vLLM.md` 写的是"≤8 个 token 走融合 kernel"，kernel 名叫 `_gemm_kernel`；代码里是 `FUSED_MAX_TOKENS = 4`，kernel 叫 `_gemv_kernel`。
 2. `docs/09` 说改了 6 个文件，README 说 8 个文件（diff 里确实是 8 个）。

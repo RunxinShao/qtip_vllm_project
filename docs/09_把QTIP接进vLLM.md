@@ -1,15 +1,15 @@
 # 第 9 章 把 QTIP 接进 vLLM：一步一步对照真实代码
 
-这一章讲 `vllm-qtip` 仓库（vLLM v0.32.0 + 我们的分支 `qtip`）里的改动。读完以后你应该能回答 PR 评审时会被问到的每一个"为什么这样写"。所有改动一共 6 个文件：
+这一章讲 `vllm-qtip` 仓库（vLLM v0.32.0 + 我们的分支 `qtip`）里的改动。读完以后你应该能回答 PR 评审时会被问到的每一个"为什么这样写"。所有改动一共 8 个文件（下表把两个测试文件、两个文档文件各合成一行；行数以提交 47ebd7b 为准）：
 
 | 文件 | 行数 | 内容 |
 |---|---|---|
-| `vllm/model_executor/layers/quantization/qtip.py` | 新增约 220 | 配置类、线性层方法、Hadamard、自定义算子 |
-| `vllm/model_executor/layers/quantization/utils/qtip_utils.py` | 新增约 170 | 重排函数和三个 Triton kernel |
+| `vllm/model_executor/layers/quantization/qtip.py` | 新增 231 | 配置类、线性层方法、Hadamard、自定义算子 |
+| `vllm/model_executor/layers/quantization/utils/qtip_utils.py` | 新增 158 | 重排函数和三个 Triton kernel |
 | `vllm/model_executor/layers/quantization/__init__.py` | +3 | 注册方法名 `qtip` |
-| `vllm/transformers_utils/config.py` | +4 | 识别官方 checkpoint 的 `quip_params` |
-| `tests/kernels/quantization/test_qtip.py`、`tests/quantization/test_qtip.py` | 新增 | kernel 测试和端到端测试 |
-| `docs/features/quantization/qtip.md`、`README.md` | 新增/+2 | 用户文档和硬件支持表 |
+| `vllm/transformers_utils/config.py` | +5 / −1 | 识别官方 checkpoint 的 `quip_params` |
+| `tests/kernels/quantization/test_qtip.py`、`tests/quantization/test_qtip.py` | 新增 53 + 39 | kernel 测试和端到端测试 |
+| `docs/features/quantization/qtip.md`、`README.md` | 新增 29 / +2 | 用户文档和硬件支持表 |
 
 > 前提：先读第 8 章。这一章只讲"vLLM 这一侧"。
 
@@ -104,15 +104,15 @@ y = cat(y_s).to(x.dtype)
 
 两个设计点：
 
-- **只把"解码 + 矩阵乘"包成自定义算子**（`torch.ops.vllm.qtip_gemm`）。它内部要按 token 数选两条路径：≤8 个 token 走融合 kernel，更多走"先解码成 fp16 再用 cuBLAS"。这种按形状分支的逻辑必须藏在不透明的算子里，否则 torch.compile 会在动态的 batch 维上分支。其余的逐元素操作（乘 SU、转 fp16、乘 SV、拼接、转 bf16）留在外面，让 torch.compile 自动融合成少数几个 kernel。
+- **只把"解码 + 矩阵乘"包成自定义算子**（`torch.ops.vllm.qtip_gemm`）。它内部要按 token 数选两条路径：≤4 个 token（`FUSED_MAX_TOKENS = 4`）走融合 kernel，更多走"先解码成 fp16 再用 cuBLAS"。这种按形状分支的逻辑必须藏在不透明的算子里，否则 torch.compile 会在动态的 batch 维上分支。其余的逐元素操作（乘 SU、转 fp16、乘 SV、拼接、转 bf16）留在外面，让 torch.compile 自动融合成少数几个 kernel。
 - **Hadamard 用 vLLM 已有的 `hadacore_transform`**（csrc 里的 CUDA kernel，Sylvester 顺序，已归一化）。它只支持 fp16/bf16，所以我们在 fp16 里做变换，而官方在 fp32 里做。这带来约 1.6e-3 的层输出相对误差（官方自己两条路径之间的差异就有约 1e-3），PPL 上看不出差别（9.8 节）。
 
 ## 9.7 Triton kernel（`qtip_utils.py`）
 
 三个 kernel 共用一个解码函数 `_decode`：给定一批 tile，读比特流、算状态、查码本，输出每个状态的两个 fp16 值。
 
-- `_gemm_kernel`：≤8 个 token。每个程序负责 RT 个 tile 行（16·RT 个输出），沿输入维每次走 TJ 个 tile；乘积先在每个线程本地累加，**循环结束后只做一次归约**；输入维切成几段并行（split-K），最后 `atomic_add` 到 fp32 输出。
-- `_dequantize_kernel`：>8 个 token 时，把整个矩阵解码成 fp16，再交给 cuBLAS。
+- `_gemv_kernel`：≤4 个 token（`FUSED_MAX_TOKENS`）。每个程序负责 RT 个 tile 行（16·RT 个输出），沿输入维每次走 TJ 个 tile；乘积先在每个线程本地累加，**循环结束后只做一次归约**；输入维切成几段并行（split-K），最后 `atomic_add` 到 fp32 输出。
+- `_dequantize_kernel`：>4 个 token 时，把整个矩阵解码成 fp16，再交给 cuBLAS。
 - `repack_trellis`：纯 PyTorch，只在加载时运行。
 
 **这个 kernel 是怎么一步步变快的**（2-bit，4096×4096，batch 1，A100-PCIe；同卡上官方 CUDA kernel 是 12.6 µs，BF16 cuBLAS 是约 19 µs）：
