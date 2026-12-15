@@ -1,0 +1,37 @@
+{
+  "relaxml/Llama-3.1-8b-Instruct-QTIP-2Bit": {
+    "commit": "b67a9863702e87c44eb197250ae90ba910e75a66",
+    "local_dir": "/scratch/root/qtip_vllm/models/Llama-3.1-8b-Instruct-QTIP-2Bit",
+    "files": 7,
+    "bytes": 3861656401,
+    "mismatches": 0
+  },
+  "relaxml/Llama-3.1-8b-Instruct-QTIP-3Bit": {
+    "commit": "7cc5913a4813411f3fb19f4370cbd8f5551ce52c",
+    "local_dir": "/scratch/root/qtip_vllm/models/Llama-3.1-8b-Instruct-QTIP-3Bit",
+    "files": 5,
+    "bytes": 4724935495,
+    "mismatches": 0
+  },
+  "relaxml/Llama-3.1-8b-Instruct-QTIP-4Bit": {
+    "commit": "ccf9ab6d33c08c8ba3c7b6babd6417023a5d3b92",
+    "local_dir": "/scratch/root/qtip_vllm/models/Llama-3.1-8b-Instruct-QTIP-4Bit",
+    "files": 7,
+    "bytes": 5600177790,
+    "mismatches": 0
+  },
+  "hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4": {
+    "commit": "db1f81ad4b8c7e39777509fac66c652eb0a52f91",
+    "local_dir": "/scratch/root/qtip_vllm/models/Llama-3.1-8B-Instruct-AWQ-INT4",
+    "files": 12,
+    "bytes": 5737168343,
+    "mismatches": 0
+  },
+  "unsloth/Meta-Llama-3.1-8B-Instruct": {
+    "commit": "a2856192dd7c25b842431f39c179a6c2c2f627d1",
+    "local_dir": "/scratch/root/qtip_vllm/models/Llama-3.1-8B-Instruct",
+    "files": 12,
+    "bytes": 16077852512,
+    "mismatches": 0
+  }
+}

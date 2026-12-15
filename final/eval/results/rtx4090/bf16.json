@@ -1,0 +1,24 @@
+{
+  "name": "bf16",
+  "model": "/scratch/root/qtip_vllm/models/Llama-3.1-8B-Instruct",
+  "vllm_version": "0.32.0",
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "tasks": {
+    "arc_challenge": {
+      "acc": 0.5366894197952219,
+      "acc_norm": 0.5639931740614335,
+      "acc_stderr": 0.014572000527756918,
+      "acc_norm_stderr": 0.014491225699230854,
+      "n": 1172,
+      "seconds": 23.2
+    },
+    "gsm8k": {
+      "exact_match_strict": 0.7194844579226687,
+      "exact_match_flexible": 0.7634571645185747,
+      "exact_match_strict_stderr": 0.012374608490929634,
+      "exact_match_flexible_stderr": 0.01170548820296171,
+      "n": 1319,
+      "seconds": 161.0
+    }
+  }
+}

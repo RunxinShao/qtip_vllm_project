@@ -1,0 +1,24 @@
+{
+  "name": "qtip2",
+  "model": "/scratch/root/qtip_vllm/models/Llama-3.1-8b-Instruct-QTIP-2Bit",
+  "vllm_version": "0.32.0",
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "tasks": {
+    "arc_challenge": {
+      "acc": 0.4667235494880546,
+      "acc_norm": 0.5059726962457338,
+      "acc_stderr": 0.014578995859605802,
+      "acc_norm_stderr": 0.0146103483002558,
+      "n": 1172,
+      "seconds": 31.4
+    },
+    "gsm8k": {
+      "exact_match_strict": 0.510235026535254,
+      "exact_match_flexible": 0.5087187263078089,
+      "exact_match_strict_stderr": 0.013769598923012398,
+      "exact_match_flexible_stderr": 0.013770390697002031,
+      "n": 1319,
+      "seconds": 257.7
+    }
+  }
+}

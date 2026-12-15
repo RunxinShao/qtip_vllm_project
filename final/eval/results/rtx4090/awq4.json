@@ -1,0 +1,24 @@
+{
+  "name": "awq4",
+  "model": "/scratch/root/qtip_vllm/models/Llama-3.1-8B-Instruct-AWQ-INT4",
+  "vllm_version": "0.32.0",
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "tasks": {
+    "arc_challenge": {
+      "acc": 0.5196245733788396,
+      "acc_norm": 0.537542662116041,
+      "acc_stderr": 0.014600132075947018,
+      "acc_norm_stderr": 0.014570144495075503,
+      "n": 1172,
+      "seconds": 21.4
+    },
+    "gsm8k": {
+      "exact_match_strict": 0.7058377558756633,
+      "exact_match_flexible": 0.7134192570128886,
+      "exact_match_strict_stderr": 0.012551285331470275,
+      "exact_match_flexible_stderr": 0.012454841668337602,
+      "n": 1319,
+      "seconds": 122.7
+    }
+  }
+}

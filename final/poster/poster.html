@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bringing QTIP Quantization into vLLM - poster</title>
+<style>
+  @page { size: 48in 36in; margin: 0; }
+  :root {
+    --ink: #191919; --ink2: #4a4a4a; --ink3: #6b6b6b; --rule: #d9d9d9;
+    --navy: #0b2f63; --blue: #0f4a96; --blue2: #257de0; --tint: #eef4fb; --orange: #f47230;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 48in; height: 36in; }
+  body {
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: var(--ink);
+    font-size: 25pt; line-height: 1.28; font-variant-numeric: lining-nums tabular-nums;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; background: white;
+  }
+  header {
+    height: 4.3in; background: var(--navy); color: white; padding: 0.5in 0.9in 0 0.9in;
+    display: flex; justify-content: space-between; align-items: flex-start;
+  }
+  header h1 { font-size: 104pt; line-height: 1.02; margin: 0; font-weight: 700; letter-spacing: -0.5pt; }
+  header .sub { font-size: 38pt; margin-top: 0.18in; color: #d6e4f7; max-width: 34in; line-height: 1.2; }
+  header .who { text-align: right; font-size: 34pt; line-height: 1.35; margin-top: 0.1in; }
+  header .who b { font-size: 40pt; }
+  header .who .aff { color: #c3d4ec; font-size: 28pt; }
+  main {
+    display: grid; grid-template-columns: 12.5in 19.6in 12.5in; column-gap: 0.8in;
+    padding: 0.45in 0.9in 0 0.9in; height: 31.7in;
+  }
+  section { margin-bottom: 0.34in; }
+  h2 {
+    font-size: 44pt; line-height: 1.1; margin: 0 0 0.14in 0; color: var(--navy);
+    border-bottom: 5pt solid var(--navy); padding-bottom: 0.08in;
+  }
+  h2 .q { color: var(--blue2); }
+  h3 { font-size: 32pt; margin: 0.18in 0 0.06in 0; color: var(--ink); }
+  p { margin: 0 0 0.14in 0; }
+  ul { margin: 0 0 0.12in 0; padding-left: 0.42in; }
+  li { margin-bottom: 0.07in; }
+  li::marker { color: var(--blue); }
+  b.key { color: var(--blue); }
+  img { display: block; width: 100%; }
+  .cap { font-size: 21pt; color: var(--ink3); line-height: 1.25; margin: 0.04in 0 0.12in 0; }
+  .answer {
+    background: var(--tint); border-left: 10pt solid var(--blue); padding: 0.14in 0.24in;
+    margin: 0.06in 0 0.14in 0; font-size: 26pt;
+  }
+  /* hero numbers */
+  .tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.22in; margin-bottom: 0.38in; }
+  .tile { border: 3pt solid var(--rule); border-radius: 10pt; padding: 0.14in 0.18in 0.16in; }
+  .tile .n { font-size: 66pt; font-weight: 700; line-height: 1.0; color: var(--blue); }
+  .tile.cost .n { color: var(--ink2); }
+  .tile .t { font-size: 21pt; line-height: 1.22; color: var(--ink2); margin-top: 0.06in; }
+  /* pipeline */
+  .pipe { display: flex; align-items: stretch; gap: 0; margin: 0.12in 0 0.1in 0; }
+  .pipe .box {
+    flex: 1 1 0; border: 3pt solid var(--blue); border-radius: 8pt; padding: 0.08in 0.06in;
+    text-align: center; font-size: 20pt; line-height: 1.15; display: flex; flex-direction: column; white-space: nowrap;
+    justify-content: center; background: white;
+  }
+  .pipe .box.core { background: var(--blue); color: white; flex-grow: 1.7; }
+  .pipe .box small { display: block; font-size: 16pt; color: var(--ink3); margin-top: 0.04in; }
+  .pipe .box.core small { color: #d6e4f7; }
+  .pipe .arr { width: 0.32in; display: flex; align-items: center; justify-content: center;
+    color: var(--blue); font-size: 26pt; flex: 0 0 0.32in; }
+  /* bitstream */
+  .bits { font-family: Consolas, "Courier New", monospace; font-size: 22pt; margin: 0.08in 0 0.06in;
+    display: flex; gap: 2pt; }
+  .bits span { width: 0.36in; height: 0.46in; display: flex; align-items: center; justify-content: center;
+    background: #f1f1f1; border-radius: 3pt; }
+  .bits span.w1 { background: #cfe2f8; }
+  .bits span.w12 { background: linear-gradient(#cfe2f8 50%, #84b9f3 50%); }
+  .bits span.w2 { background: #84b9f3; }
+  .bitcap { font-size: 20pt; color: var(--ink2); }
+  /* verification ladder */
+  table.ladder { width: 100%; border-collapse: collapse; font-size: 22pt; line-height: 1.22; }
+  table.ladder td { padding: 0.08in 0.1in; border-bottom: 2pt solid var(--rule); vertical-align: top; }
+  table.ladder td:first-child { font-weight: 700; color: var(--blue); width: 0.5in; }
+  table.ladder td:last-child { text-align: right; white-space: nowrap; font-weight: 600; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0.3in; }
+  code { font-family: Consolas, "Lucida Console", monospace; font-size: 0.86em; }
+  .refs { font-size: 18pt; color: var(--ink3); line-height: 1.25; }
+  .refs p { margin-bottom: 0.05in; }
+  .pred { border: 3pt dashed var(--ink3); border-radius: 8pt; padding: 0.1in 0.2in; font-size: 24pt;
+    margin: 0.08in 0 0.14in; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Bringing QTIP Quantization into vLLM</h1>
+    <div class="sub">One of the most accurate 2&ndash;4-bit weight formats, served by a real LLM engine:
+      it matches the official accuracy, and its speed depends on the GPU and the batch size.</div>
+  </div>
+  <div class="who">
+    <b>Runxin Shao &middot; Xiaoyao Yu &middot; Yanzhe Xi</b><br>
+    Foundations of Generative AI (CS 6180)<br>
+    <span class="aff">Northeastern University &middot; December 2026</span>
+  </div>
+</header>
+
+<main>
+<!-- ======================= LEFT ======================= -->
+<div>
+  <section>
+    <h2>Why quantize, and why QTIP</h2>
+    <ul>
+      <li>Each generated token streams every weight from GPU memory; with few users this sets the
+        speed. Llama-3.1-8B reads about 15&nbsp;GB per token in BF16.</li>
+      <li>Weight-only quantization stores weights in 2&ndash;4 bits. <b>AWQ / GPTQ</b> decode cheaply
+        but lose accuracy below 4 bits. <b>QTIP</b> (NeurIPS 2024) is far more accurate at 2&ndash;3 bits,
+        but every weight costs extra arithmetic to decode.</li>
+      <li><b>Gap:</b> vLLM could not run QTIP, and the QTIP paper measured one request at a time, so its cost under real serving load was unknown.</li>
+    </ul>
+    <div class="answer"><b>Goal:</b> make vLLM serve the published QTIP checkpoints, then ask
+      <b>Q1</b> is it correct, <b>Q2</b> how fast is it, from 1 to 128 users, and <b>Q3</b> what quality does each bit buy?</div>
+  </section>
+
+  <section>
+    <h2>QTIP in one picture</h2>
+    <h3>1. Rotate, so weights look Gaussian</h3>
+    <p>Random-sign Hadamard rotations on both sides (<i>W = S<sub>V</sub>H&middot;W&#771;&middot;H<sup>T</sup>S<sub>U</sub></i>)
+      spread outliers (max/std 10.7 &rarr; 1.8 in a toy example). vLLM applies the rotations
+      to activations and never rebuilds <i>W</i>.</p>
+    <h3>2. Decode each weight pair from a 16-bit sliding window</h3>
+    <div class="bits">
+      <span class="w1">1</span><span class="w1">0</span><span class="w1">1</span><span class="w1">1</span>
+      <span class="w12">0</span><span class="w12">1</span><span class="w12">1</span><span class="w12">0</span>
+      <span class="w12">0</span><span class="w12">1</span><span class="w12">0</span><span class="w12">0</span>
+      <span class="w12">1</span><span class="w12">1</span><span class="w12">0</span><span class="w12">1</span>
+      <span class="w2">1</span><span class="w2">0</span><span class="w2">0</span><span class="w2">1</span>
+      <span>0</span><span>1</span><span>1</span><span>0</span>
+      <span>&hellip;</span>
+    </div>
+    <div class="bitcap">At K = 2 bits, window <i>t</i> (light) and <i>t</i>+1 (dark) overlap in 12 bits; each new pair
+      costs only 2K = 4 new bits. The window is hashed: 9 bits index a 512&times;2 codebook, 1 bit sets a sign.</div>
+    <p style="margin-top:0.12in">The encoder picks the bit stream with the Viterbi algorithm: each pair is
+      picked from 2<sup>16</sup> trellis states but costs only 2K bits. Our numpy check of why that is worth the decoding cost:</p>
+    <img src="../figures/fig_tcq_demo.svg" alt="MSE of a bitshift trellis quantizer vs window length">
+    <div class="cap">Bitshift trellis (V = 1, trained codebook) on Gaussian data at 2 bits/weight versus the best
+      scalar quantizer and the rate-distortion limit. <code>final/analysis/tcq_demo.py</code></div>
+  </section>
+
+  <section>
+    <h2>What we built</h2>
+    <div class="pipe">
+      <div class="box"><span>x&middot;S<sub>U</sub></span><small>scale</small></div><div class="arr">&rarr;</div>
+      <div class="box">Hadamard<small>fast WHT</small></div><div class="arr">&rarr;</div>
+      <div class="box core">decode + matmul<small>Triton custom op</small></div><div class="arr">&rarr;</div>
+      <div class="box">Hadamard<small>per shard</small></div><div class="arr">&rarr;</div>
+      <div class="box"><span>&middot;S<sub>V</sub></span><small>&rarr; y</small></div>
+    </div>
+    <ul>
+      <li>A <b>QTIP linear method</b> for vLLM v0.32: 8 files, +520 lines incl. tests and docs; only 4 lines change existing engine code.
+        Loads <code>relaxml/Llama-3.1-8b-Instruct-QTIP-{2,3,4}Bit</code> as published.</li>
+      <li><b>Decoding re-implemented in Triton</b> from the storage format (the reference CUDA kernels are GPL-3.0).
+        &le; 4 tokens per step: fused decode + GEMV (split-K). More tokens: decode the matrix once, then cuBLAS.</li>
+      <li>Fused layers (q/k/v, gate/up) keep a separate S<sub>U</sub>, S<sub>V</sub> and codebook per shard.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2><span class="q">Q1</span> Is it correct?</h2>
+    <table class="ladder">
+      <tr><td>1</td><td>Decoded weights vs reference, every layer type, 2/3/4 bits</td><td>21/21 bit-identical</td></tr>
+      <tr><td>2</td><td>Layer outputs vs reference</td><td>1.6&times;10<sup>&minus;3</sup> rel. error</td></tr>
+      <tr><td>3</td><td>Perplexity vs official code (Wikitext2, C4, ctx 8192)</td><td>&le; 0.0026</td></tr>
+      <tr><td>4</td><td>vLLM regression suites, ours vs unmodified v0.32</td><td>639 / 5 / 8 on both</td></tr>
+    </table>
+  </section>
+</div>
+
+<!-- ======================= CENTER ======================= -->
+<div>
+  <div class="tiles">
+    <div class="tile"><div class="n">0.0026</div><div class="t">largest perplexity gap to the official QTIP code (6 checks)</div></div>
+    <div class="tile"><div class="n">3.9 GB</div><div class="t">checkpoint of the 8B model at 2 bits (16.1 GB in BF16)</div></div>
+    <div class="tile"><div class="n">2.92&times;</div><div class="t">faster than BF16 at batch 1 on L40S (QTIP 2-bit)</div></div>
+    <div class="tile"><div class="n">2.98&times;</div><div class="t">KV-cache tokens of BF16 on a 24 GB RTX 4090 (QTIP 2-bit)</div></div>
+    <div class="tile cost"><div class="n">0.47&times;</div><div class="t">BF16 speed at 128 users on A100: the cost of decoding</div></div>
+  </div>
+
+  <section>
+    <h2><span class="q">Q1 + Q3</span> Quality per bit</h2>
+    <img src="../figures/fig_quality.svg" alt="Perplexity and task accuracy versus bits per weight">
+    <div class="answer"><b>QTIP 3-bit matches AWQ 4-bit</b> in perplexity (6.80 vs 6.81) and on GSM8K and ARC-C
+      (no significant difference) with 28% fewer bits; QTIP 4-bit is within 0.4 points of BF16 on ARC-C.
+      At 2 bits GSM8K drops 25 points although perplexity rises only 20%.</div>
+  </section>
+
+  <section>
+    <h2><span class="q">Q2</span> Speed: one user vs many</h2>
+    <img src="../figures/fig_a100_sweep.svg" alt="TPOT and speed-up over BF16 versus concurrency on A100">
+    <div class="answer">On A100, QTIP 2-bit ties BF16 with one user and drops to <b>0.33&ndash;0.48&times;</b> from 4 users on.
+      AWQ stays ahead at every load. Up to 4 tokens per step every token re-decodes the weights; beyond that the whole model
+      is decoded to FP16 in every step, a fixed 22&ndash;25 ms that BF16 does not pay.</div>
+    <img src="../figures/fig_batch1_gpus.svg" alt="Batch-1 speed-up over BF16 on A100, L40S and RTX 4090" style="margin-top:0.1in">
+    <div class="cap">Batch-1 speed-up = BF16 time per output token / configuration's. Same model, vLLM build and workload (128 input / 512 output tokens).
+      L40S: one run per configuration; RTX 4090: two.</div>
+  </section>
+</div>
+
+<!-- ======================= RIGHT ======================= -->
+<div>
+  <section>
+    <h2>Why: decoding is compute</h2>
+    <img src="../figures/fig_kernel_regimes.svg" alt="Kernel time of one decoder layer versus tokens per step">
+    <ul>
+      <li>Decoding a weight takes a hash, a table lookup and a sign flip. On A100 the fused kernel
+        hides it only at 1 token (0.91&times; BF16 time; 2.3&times; at 4). Beyond 4, decoding once costs ~1.1 ms per layer, 3&ndash;4&times; the BF16 matmul.</li>
+      <li>Swapping these kernel times into the BF16 step time predicts QTIP's measured TPOT within
+        <b>7.7%</b> for 2/3-bit at all 12 A100 and L40S points (4-bit on A100: up to 15%), and within 11% on the RTX 4090.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Where QTIP pays off</h2>
+    <img src="../figures/fig_gpu_map.svg" alt="GPU map: memory bandwidth versus compute, with tie bands">
+    <ul>
+      <li>The fused kernel is compute-bound, so its speed-up depends on a GPU's
+        <b>compute per byte of bandwidth</b>. L40S has 5.5&times; more of it than A100: 2.92&times; vs 1.00&times; over BF16.</li>
+      <li>A roofline-style model built from A100 and L40S <b>predicted an RTX 4090 before we measured it</b>:
+        QTIP 2-bit at 2.32&ndash;2.77&times; BF16 and 0.84&ndash;0.98&times; AWQ. Measured: <b>2.52&times;</b> and <b>0.93&times;</b>.</li>
+    </ul>
+    <div class="pred"><b>Prediction, not yet measured:</b> on H200 (4.8 TB/s), QTIP 2-bit at batch 1 runs at
+      0.58&ndash;0.88&times; BF16. On L4, A10 and RTX 3090 it predicts 1.6&ndash;3.4&times; over BF16 and 0.7&ndash;1.1&times; AWQ's speed.</div>
+  </section>
+
+  <section>
+    <h2>Takeaways</h2>
+    <ul>
+      <li><b class="key">Correct:</b> vLLM now serves the published QTIP checkpoints at the official accuracy.</li>
+      <li><b class="key">Quality:</b> QTIP gives AWQ-4-bit quality at 3 bits, in perplexity and on tasks; 2-bit suits short answers, not multi-step math.</li>
+      <li><b class="key">Speed:</b> wins only at small batches on GPUs with high compute per byte of bandwidth.
+        A kernel that decodes once per step for all tokens could gain 2.2&ndash;3.2&times; at 4&ndash;128 users, but on A100 even that only ties BF16 (model bound).</li>
+      <li><b class="key">Next:</b> an upstream vLLM pull request, a shared-decode kernel, and an H200 run.</li>
+    </ul>
+  </section>
+
+  <section class="refs">
+    <p>Tseng et al., QTIP: Quantization with Trellises and Incoherence Processing, NeurIPS 2024. &middot;
+      Kwon et al., vLLM / PagedAttention, SOSP 2023. &middot; Lin et al., AWQ, MLSys 2024. &middot;
+      Chee et al., QuIP, NeurIPS 2023.</p>
+    <p>Code: github.com/RunxinShao/qtip_vllm_project &middot; vLLM branch <code>qtip</code> (RunxinShao/vllm).
+      A100: A100-SXM4-80GB (serving), A100-PCIe-80GB (kernels).</p>
+  </section>
+</div>
+</main>
+</body>
+</html>

@@ -1,0 +1,891 @@
+{
+  "composition": [
+    {
+      "gpu": "a100",
+      "config": "qtip2",
+      "concurrency": 1,
+      "bf16_tpot": 10.791426300498264,
+      "linear_gap_ms": -0.782008030347839,
+      "predicted_tpot": 10.009418270150425,
+      "measured_tpot": 10.756420334272539,
+      "error_pct": -6.944708749824382
+    },
+    {
+      "gpu": "a100",
+      "config": "qtip2",
+      "concurrency": 4,
+      "bf16_tpot": 10.922904703182892,
+      "linear_gap_ms": 12.08965948569204,
+      "predicted_tpot": 23.012564188874933,
+      "measured_tpot": 22.60092630224826,
+      "error_pct": 1.8213319273808841
+    },
+    {
+      "gpu": "a100",
+      "config": "qtip2",
+      "concurrency": 16,
+      "bf16_tpot": 11.834905306345116,
+      "linear_gap_ms": 25.967403027667057,
+      "predicted_tpot": 37.802308334012174,
+      "measured_tpot": 35.83784377602137,
+      "error_pct": 5.481536696985098
+    },
+    {
+      "gpu": "a100",
+      "config": "qtip2",
+      "concurrency": 64,
+      "bf16_tpot": 17.58005263011074,
+      "linear_gap_ms": 24.179504003205636,
+      "predicted_tpot": 41.75955663331638,
+      "measured_tpot": 39.95157333105482,
+      "error_pct": 4.525437051702281
+    },
+    {
+      "gpu": "a100",
+      "config": "qtip2",
+      "concurrency": 128,
+      "bf16_tpot": 21.651115176430128,
+      "linear_gap_ms": 27.50379591544992,
+      "predicted_tpot": 49.15491109188005,
+      "measured_tpot": 46.40062730844434,
+      "error_pct": 5.93587617927412
+    },
+    {
+      "gpu": "a100",
+      "config": "qtip3",
+      "concurrency": 1,
+      "bf16_tpot": 10.791426300498264,
+      "linear_gap_ms": 3.4674012835164723,
+      "predicted_tpot": 14.258827584014735,
+      "measured_tpot": 15.063755688836478,
+      "error_pct": -5.343475567771341
+    },
+    {
+      "gpu": "a100",
+      "config": "qtip3",
+      "concurrency": 4,
+      "bf16_tpot": 10.922904703182892,
+      "linear_gap_ms": 21.00824026848128,
+      "predicted_tpot": 31.931144971664175,
+      "measured_tpot": 31.362938029881118,
+      "error_pct": 1.8117146462544302
+    },
+    {
+      "gpu": "a100",
+      "config": "qtip3",
+      "concurrency": 16,
+      "bf16_tpot": 11.834905306345116,
+      "linear_gap_ms": 25.956749751237204,
+      "predicted_tpot": 37.79165505758232,
+      "measured_tpot": 35.51447054232117,
+      "error_pct": 6.411990606892247
+    },
+    {
+      "gpu": "a100",
+      "config": "qtip3",
+      "concurrency": 64,
+      "bf16_tpot": 17.58005263011074,
+      "linear_gap_ms": 24.12882467430187,
+      "predicted_tpot": 41.70887730441261,
+      "measured_tpot": 39.73094777939799,
+      "error_pct": 4.978309442797273
+    },
+    {
+      "gpu": "a100",
+      "config": "qtip3",
+      "concurrency": 128,
+      "bf16_tpot": 21.651115176430128,
+      "linear_gap_ms": 27.464090856274765,
+      "predicted_tpot": 49.11520603270489,
+      "measured_tpot": 46.24711720115552,
+      "error_pct": 6.201659703618695
+    },
+    {
+      "gpu": "a100",
+      "config": "qtip4",
+      "concurrency": 1,
+      "bf16_tpot": 10.791426300498264,
+      "linear_gap_ms": 1.8397785987995467,
+      "predicted_tpot": 12.63120489929781,
+      "measured_tpot": 11.125240623021458,
+      "error_pct": 13.536464758884046
+    },
+    {
+      "gpu": "a100",
+      "config": "qtip4",
+      "concurrency": 4,
+      "bf16_tpot": 10.922904703182892,
+      "linear_gap_ms": 16.82033147351683,
+      "predicted_tpot": 27.743236176699725,
+      "measured_tpot": 24.42177136890974,
+      "error_pct": 13.60042544669135
+    },
+    {
+      "gpu": "a100",
+      "config": "qtip4",
+      "concurrency": 16,
+      "bf16_tpot": 11.834905306345116,
+      "linear_gap_ms": 28.88589953402831,
+      "predicted_tpot": 40.720804840373425,
+      "measured_tpot": 36.01864040224762,
+      "error_pct": 13.054808248210232
+    },
+    {
+      "gpu": "a100",
+      "config": "qtip4",
+      "concurrency": 64,
+      "bf16_tpot": 17.58005263011074,
+      "linear_gap_ms": 27.755827602789857,
+      "predicted_tpot": 45.33588023290059,
+      "measured_tpot": 39.97535900418165,
+      "error_pct": 13.409563696871874
+    },
+    {
+      "gpu": "a100",
+      "config": "qtip4",
+      "concurrency": 128,
+      "bf16_tpot": 21.651115176430128,
+      "linear_gap_ms": 32.16818317239153,
+      "predicted_tpot": 53.81929834882166,
+      "measured_tpot": 46.67620939282799,
+      "error_pct": 15.303489826856499
+    },
+    {
+      "gpu": "l40s",
+      "config": "qtip2",
+      "concurrency": 1,
+      "bf16_tpot": 21.257475388478742,
+      "linear_gap_ms": -14.213556841106977,
+      "predicted_tpot": 7.043918547371765,
+      "measured_tpot": 7.282403992113535,
+      "error_pct": -3.2748175602457215
+    },
+    {
+      "gpu": "l40s",
+      "config": "qtip3",
+      "concurrency": 1,
+      "bf16_tpot": 21.257475388478742,
+      "linear_gap_ms": -13.067887804111146,
+      "predicted_tpot": 8.189587584367596,
+      "measured_tpot": 8.87219326975236,
+      "error_pct": -7.693764829401845
+    },
+    {
+      "gpu": "l40s",
+      "config": "qtip4",
+      "concurrency": 1,
+      "bf16_tpot": 21.257475388478742,
+      "linear_gap_ms": -12.539067989920653,
+      "predicted_tpot": 8.718407398558089,
+      "measured_tpot": 9.00853463537889,
+      "error_pct": -3.2205819099745154
+    }
+  ],
+  "calibration": {
+    "a100": {
+      "device": "NVIDIA A100 80GB PCIe",
+      "eta": 0.7885477474857678,
+      "kappa": 2.739138931924565,
+      "bf16_layer_us": 285.8803328336546,
+      "qtip2_layer_us": 261.4425818852847,
+      "fixed_ms": 1.456396582062918,
+      "eta_awq": 0.6156020390350394
+    },
+    "l40s": {
+      "device": "NVIDIA L40S",
+      "eta": 0.8574939415217849,
+      "kappa": 2.107539726309044,
+      "bf16_layer_us": 588.773752768374,
+      "qtip2_layer_us": 144.60010148378103,
+      "fixed_ms": 0.9985631357707975,
+      "eta_awq": 0.8169092037980905
+    }
+  },
+  "predictions": {
+    "A100 SXM4 80GB": {
+      "bw": 2.039,
+      "sms": 108,
+      "ghz": 1.41,
+      "arch": "Ampere",
+      "measured": "a100",
+      "awq4_tpot_ms": [
+        4.490827725548657,
+        5.001202573032596
+      ],
+      "qtip2_speedup_vs_awq4": [
+        0.4286767179841836,
+        0.5018441180241289
+      ],
+      "bf16_layer_us": [
+        249.48529788713833,
+        271.2988935915261
+      ],
+      "qtip2_layer_us": [
+        261.44258188528477,
+        261.44258188528477
+      ],
+      "bf16_tpot_ms": [
+        9.583016390473917,
+        10.791426300498266
+      ],
+      "qtip2_tpot_ms": [
+        9.965649478414603,
+        10.476024325898543
+      ],
+      "qtip2_speedup_vs_bf16": [
+        0.9147569814994648,
+        1.0828623185947166
+      ],
+      "compute_per_bandwidth": 74.68366846493379
+    },
+    "A100 PCIe 80GB": {
+      "bw": 1.935,
+      "sms": 108,
+      "ghz": 1.41,
+      "arch": "Ampere",
+      "measured": "a100-kernel",
+      "awq4_tpot_ms": [
+        4.678525667324832,
+        5.1917244454154625
+      ],
+      "qtip2_speedup_vs_awq4": [
+        0.44510138881442396,
+        0.5192790427914628
+      ],
+      "bf16_layer_us": [
+        262.8943268175065,
+        285.8803328336546
+      ],
+      "qtip2_layer_us": [
+        261.44258188528477,
+        261.44258188528477
+      ],
+      "bf16_tpot_ms": [
+        10.04440302535202,
+        11.29315399595939
+      ],
+      "qtip2_tpot_ms": [
+        9.997947187520923,
+        10.511145965611554
+      ],
+      "qtip2_speedup_vs_bf16": [
+        0.9555954277690997,
+        1.129547274470013
+      ],
+      "compute_per_bandwidth": 78.69767441860465
+    },
+    "L40S": {
+      "bw": 0.864,
+      "sms": 142,
+      "ghz": 2.52,
+      "arch": "Ada",
+      "measured": "l40s",
+      "awq4_tpot_ms": [
+        7.558679381301609,
+        8.140508101934143
+      ],
+      "qtip2_speedup_vs_awq4": [
+        0.9912050735035379,
+        1.1556789090032187
+      ],
+      "bf16_layer_us": [
+        588.773752768374,
+        640.2528287420391
+      ],
+      "qtip2_layer_us": [
+        144.60010148378103,
+        144.60010148378103
+      ],
+      "bf16_tpot_ms": [
+        21.257475388478742,
+        23.48663454026856
+      ],
+      "qtip2_tpot_ms": [
+        7.043918547371768,
+        7.625747268004303
+      ],
+      "qtip2_speedup_vs_bf16": [
+        2.787592434077865,
+        3.3343137604894526
+      ],
+      "compute_per_bandwidth": 414.16666666666663
+    },
+    "H100 SXM5": {
+      "bw": 3.35,
+      "sms": 132,
+      "ghz": 1.98,
+      "arch": "Hopper",
+      "awq4_tpot_ms": [
+        2.6904856540211317,
+        3.613966556865059
+      ],
+      "qtip2_speedup_vs_awq4": [
+        0.32853071498341063,
+        0.5792709319903437
+      ],
+      "bf16_layer_us": [
+        151.8509022065299,
+        165.12789374123034
+      ],
+      "qtip2_layer_us": [
+        152.32811589183942,
+        197.97865134280767
+      ],
+      "bf16_tpot_ms": [
+        6.223548266021444,
+        7.138225118149387
+      ],
+      "qtip2_tpot_ms": [
+        6.238819103951349,
+        8.189449361399861
+      ],
+      "qtip2_speedup_vs_bf16": [
+        0.7599470967310095,
+        1.1441628614665877
+      ],
+      "compute_per_bandwidth": 78.0179104477612
+    },
+    "H200": {
+      "bw": 4.8,
+      "sms": 132,
+      "ghz": 1.98,
+      "arch": "Hopper",
+      "awq4_tpot_ms": [
+        2.1793840599663437,
+        2.9622006269769128
+      ],
+      "qtip2_speedup_vs_awq4": [
+        0.2700834111634626,
+        0.48336178272745645
+      ],
+      "bf16_layer_us": [
+        105.97927549830732,
+        115.24550917356703
+      ],
+      "qtip2_layer_us": [
+        152.32811589183942,
+        197.97865134280767
+      ],
+      "bf16_tpot_ms": [
+        4.645167341258227,
+        5.421839414539934
+      ],
+      "qtip2_tpot_ms": [
+        6.128330233851255,
+        8.069299963955634
+      ],
+      "qtip2_speedup_vs_bf16": [
+        0.575659271808893,
+        0.8847172406916235
+      ],
+      "compute_per_bandwidth": 54.45
+    },
+    "RTX 4090": {
+      "bw": 1.008,
+      "sms": 128,
+      "ghz": 2.52,
+      "arch": "Ada",
+      "awq4_tpot_ms": [
+        6.621519917654349,
+        7.185635027666826
+      ],
+      "qtip2_speedup_vs_awq4": [
+        0.8369444140293205,
+        0.9779799463917236
+      ],
+      "bf16_layer_us": [
+        504.66321665860625,
+        548.7881389217478
+      ],
+      "qtip2_layer_us": [
+        160.41573758356958,
+        160.41573758356958
+      ],
+      "bf16_tpot_ms": [
+        18.36334506666332,
+        20.339457689096324
+      ],
+      "qtip2_tpot_ms": [
+        7.347425736262148,
+        7.911540846274623
+      ],
+      "qtip2_speedup_vs_bf16": [
+        2.321083266012616,
+        2.768242704205079
+      ],
+      "compute_per_bandwidth": 320.0
+    },
+    "RTX 3090": {
+      "bw": 0.936,
+      "sms": 82,
+      "ghz": 1.695,
+      "arch": "Ampere",
+      "awq4_tpot_ms": [
+        8.60617798465654,
+        9.17846860726289
+      ],
+      "qtip2_speedup_vs_awq4": [
+        0.714440493382921,
+        0.7999538053805418
+      ],
+      "bf16_layer_us": [
+        543.4834640938836,
+        591.0026111464975
+      ],
+      "qtip2_layer_us": [
+        286.44130059350425,
+        286.44130059350425
+      ],
+      "bf16_tpot_ms": [
+        19.699097522885825,
+        21.792000851175818
+      ],
+      "qtip2_tpot_ms": [
+        11.473748290873681,
+        12.046038913480032
+      ],
+      "qtip2_speedup_vs_bf16": [
+        1.6353174403945925,
+        1.8992922189612056
+      ],
+      "compute_per_bandwidth": 148.49358974358975
+    },
+    "A10": {
+      "bw": 0.6,
+      "sms": 72,
+      "ghz": 1.695,
+      "arch": "Ampere",
+      "awq4_tpot_ms": [
+        12.866442300032556,
+        13.502828941374874
+      ],
+      "qtip2_speedup_vs_awq4": [
+        0.9114610649934027,
+        1.001701246260033
+      ],
+      "bf16_layer_us": [
+        847.8342039864585,
+        921.9640733885362
+      ],
+      "qtip2_layer_us": [
+        326.2248145648242,
+        326.2248145648242
+      ],
+      "bf16_tpot_ms": [
+        30.17139677967024,
+        33.17993924187904
+      ],
+      "qtip2_tpot_ms": [
+        13.479896318177941,
+        14.116282959520257
+      ],
+      "qtip2_speedup_vs_bf16": [
+        2.137347123615296,
+        2.4614387572948284
+      ],
+      "compute_per_bandwidth": 203.4
+    },
+    "L4": {
+      "bw": 0.3,
+      "sms": 58,
+      "ghz": 2.04,
+      "arch": "Ada",
+      "awq4_tpot_ms": [
+        19.891697922899535,
+        20.706637759292047
+      ],
+      "qtip2_speedup_vs_awq4": [
+        0.9999837765087434,
+        1.0854196179939193
+      ],
+      "bf16_layer_us": [
+        1695.668407972917,
+        1843.9281467770725
+      ],
+      "qtip2_layer_us": [
+        437.31998237792607,
+        437.31998237792607
+      ],
+      "bf16_tpot_ms": [
+        59.34423042356968,
+        64.90348190169517
+      ],
+      "qtip2_tpot_ms": [
+        19.077080804529967,
+        19.89202064092248
+      ],
+      "qtip2_speedup_vs_bf16": [
+        2.9833183614079353,
+        3.402170518996987
+      ],
+      "compute_per_bandwidth": 394.40000000000003
+    }
+  },
+  "cross_check_a100_to_l40s": {
+    "predicted_layer_us": 111.25775868961313,
+    "measured_layer_us": 144.60010148378103,
+    "layer_error_pct": -23.058312167165198,
+    "predicted_tpot_ms": 5.976963577958395,
+    "measured_tpot_ms": 7.282403992113535,
+    "tpot_error_pct": -17.925954335530736
+  },
+  "boundaries": {
+    "bf16": [
+      71.97040448508037,
+      101.7174113988735
+    ],
+    "awq4": [
+      216.09894651009736,
+      372.704537537834
+    ]
+  },
+  "headroom_a100": [
+    {
+      "config": "qtip2",
+      "concurrency": 1,
+      "measured_tpot": 10.756420334272539,
+      "ideal_tpot": 10.009418270150425,
+      "bf16_tpot": 10.791426300498264,
+      "potential_gain": 1.0746299179393657,
+      "ideal_speedup_vs_bf16": 1.0781272207077113
+    },
+    {
+      "config": "qtip2",
+      "concurrency": 4,
+      "measured_tpot": 22.60092630224826,
+      "ideal_tpot": 10.140896672835053,
+      "bf16_tpot": 10.922904703182892,
+      "potential_gain": 2.228691113951544,
+      "ideal_speedup_vs_bf16": 1.0771142883688625
+    },
+    {
+      "config": "qtip2",
+      "concurrency": 16,
+      "measured_tpot": 35.83784377602137,
+      "ideal_tpot": 11.052897275997276,
+      "bf16_tpot": 11.834905306345116,
+      "potential_gain": 3.242393635001716,
+      "ideal_speedup_vs_bf16": 1.0707514066964203
+    },
+    {
+      "config": "qtip2",
+      "concurrency": 64,
+      "measured_tpot": 39.95157333105482,
+      "ideal_tpot": 16.7980445997629,
+      "bf16_tpot": 17.58005263011074,
+      "potential_gain": 2.378346663731249,
+      "ideal_speedup_vs_bf16": 1.0465535155418553
+    },
+    {
+      "config": "qtip2",
+      "concurrency": 128,
+      "measured_tpot": 46.40062730844434,
+      "ideal_tpot": 20.86910714608229,
+      "bf16_tpot": 21.651115176430128,
+      "potential_gain": 2.2234121940935565,
+      "ideal_speedup_vs_bf16": 1.0374720406040296
+    },
+    {
+      "config": "qtip3",
+      "concurrency": 1,
+      "measured_tpot": 15.063755688836478,
+      "ideal_tpot": 14.258827584014735,
+      "bf16_tpot": 10.791426300498264,
+      "potential_gain": 1.0564512124211483,
+      "ideal_speedup_vs_bf16": 0.7568242365589931
+    },
+    {
+      "config": "qtip3",
+      "concurrency": 4,
+      "measured_tpot": 31.362938029881118,
+      "ideal_tpot": 14.390305986699364,
+      "bf16_tpot": 10.922904703182892,
+      "potential_gain": 2.179449002604196,
+      "ideal_speedup_vs_bf16": 0.759046035107154
+    },
+    {
+      "config": "qtip3",
+      "concurrency": 16,
+      "measured_tpot": 35.51447054232117,
+      "ideal_tpot": 15.302306589861587,
+      "bf16_tpot": 11.834905306345116,
+      "potential_gain": 2.3208573383212032,
+      "ideal_speedup_vs_bf16": 0.7734066257819087
+    },
+    {
+      "config": "qtip3",
+      "concurrency": 64,
+      "measured_tpot": 39.73094777939799,
+      "ideal_tpot": 21.047453913627212,
+      "bf16_tpot": 17.58005263011074,
+      "potential_gain": 1.8876842748981677,
+      "ideal_speedup_vs_bf16": 0.8352579225142526
+    },
+    {
+      "config": "qtip3",
+      "concurrency": 128,
+      "measured_tpot": 46.24711720115552,
+      "ideal_tpot": 25.1185164599466,
+      "bf16_tpot": 21.651115176430128,
+      "potential_gain": 1.8411563945227454,
+      "ideal_speedup_vs_bf16": 0.8619583569337979
+    },
+    {
+      "config": "qtip4",
+      "concurrency": 1,
+      "measured_tpot": 11.125240623021458,
+      "ideal_tpot": 12.63120489929781,
+      "bf16_tpot": 10.791426300498264,
+      "potential_gain": 0.8807742976000594,
+      "ideal_speedup_vs_bf16": 0.8543465478181086
+    },
+    {
+      "config": "qtip4",
+      "concurrency": 4,
+      "measured_tpot": 24.42177136890974,
+      "ideal_tpot": 12.762683301982438,
+      "bf16_tpot": 10.922904703182892,
+      "potential_gain": 1.9135295291011638,
+      "ideal_speedup_vs_bf16": 0.8558470381762296
+    },
+    {
+      "config": "qtip4",
+      "concurrency": 16,
+      "measured_tpot": 36.01864040224762,
+      "ideal_tpot": 13.674683905144661,
+      "bf16_tpot": 11.834905306345116,
+      "potential_gain": 2.6339651177382435,
+      "ideal_speedup_vs_bf16": 0.8654609779969109
+    },
+    {
+      "config": "qtip4",
+      "concurrency": 64,
+      "measured_tpot": 39.97535900418165,
+      "ideal_tpot": 19.419831228910287,
+      "bf16_tpot": 17.58005263011074,
+      "potential_gain": 2.058481277873845,
+      "ideal_speedup_vs_bf16": 0.9052628945579779
+    },
+    {
+      "config": "qtip4",
+      "concurrency": 128,
+      "measured_tpot": 46.67620939282799,
+      "ideal_tpot": 23.490893775229672,
+      "bf16_tpot": 21.651115176430128,
+      "potential_gain": 1.9869916334152609,
+      "ideal_speedup_vs_bf16": 0.9216812005365447
+    }
+  ],
+  "out_of_sample_rtx4090": {
+    "gpu": "rtx4090",
+    "device": "NVIDIA GeForce RTX 4090",
+    "spec": "RTX 4090",
+    "bf16_layer_us": {
+      "predicted": [
+        504.66321665860625,
+        548.7881389217478
+      ],
+      "measured": 445.94771758623773,
+      "inside": false,
+      "error_vs_mid_pct": 18.11377365964842
+    },
+    "qtip2_layer_us": {
+      "predicted": [
+        160.41573758356958,
+        160.41573758356958
+      ],
+      "measured": 137.83622669742306,
+      "inside": false,
+      "error_vs_mid_pct": 16.38140525691615
+    },
+    "eta": 0.9703954829861107,
+    "kappa": 2.4527843498262305,
+    "kappa_same_arch": 2.107539726309044,
+    "tpot_ms": {
+      "bf16": {
+        "predicted": [
+          18.36334506666332,
+          20.339457689096324
+        ],
+        "measured": 16.799315227500443,
+        "inside": false,
+        "error_vs_mid_pct": 15.191608204372649
+      },
+      "qtip2": {
+        "predicted": [
+          7.347425736262148,
+          7.911540846274623
+        ],
+        "measured": 6.659654493205825,
+        "inside": false,
+        "error_vs_mid_pct": 14.562749449719641
+      },
+      "awq4": {
+        "predicted": [
+          6.621519917654349,
+          7.185635027666826
+        ],
+        "measured": 6.1788747465641665,
+        "inside": false,
+        "error_vs_mid_pct": 11.728716891362787
+      }
+    },
+    "measured_tpot_ms_c1": {
+      "bf16": 16.799315227500443,
+      "awq4": 6.1788747465641665,
+      "qtip4": 7.764503436968179,
+      "qtip3": 8.004782299878833,
+      "qtip2": 6.659654493205825
+    },
+    "qtip2_speedup_vs_bf16": {
+      "predicted": [
+        2.321083266012616,
+        2.768242704205079
+      ],
+      "measured": 2.5225505684475213,
+      "inside": true,
+      "error_vs_mid_pct": 0.8765896286842371
+    },
+    "qtip2_speedup_vs_awq4": {
+      "predicted": [
+        0.8369444140293205,
+        0.9779799463917236
+      ],
+      "measured": 0.9278071036369605,
+      "inside": true,
+      "error_vs_mid_pct": -2.1927966865835913
+    },
+    "composition": [
+      {
+        "gpu": "rtx4090",
+        "config": "qtip2",
+        "concurrency": 1,
+        "bf16_tpot": 16.799315227500443,
+        "linear_gap_ms": -9.85956770844207,
+        "predicted_tpot": 6.939747519058374,
+        "measured_tpot": 6.659654493205825,
+        "error_pct": 4.20581917783121
+      },
+      {
+        "gpu": "rtx4090",
+        "config": "qtip2",
+        "concurrency": 4,
+        "bf16_tpot": 17.152075587526696,
+        "linear_gap_ms": -1.975013147402511,
+        "predicted_tpot": 15.177062440124185,
+        "measured_tpot": 13.656621990696237,
+        "error_pct": 11.133356773466888
+      },
+      {
+        "gpu": "rtx4090",
+        "config": "qtip2",
+        "concurrency": 16,
+        "bf16_tpot": 18.070208595907534,
+        "linear_gap_ms": 21.78415242151084,
+        "predicted_tpot": 39.85436101741837,
+        "measured_tpot": 38.93410397650001,
+        "error_pct": 2.3636271210294453
+      },
+      {
+        "gpu": "rtx4090",
+        "config": "qtip2",
+        "concurrency": 64,
+        "bf16_tpot": 23.35640333705434,
+        "linear_gap_ms": 22.22181409122912,
+        "predicted_tpot": 45.57821742828346,
+        "measured_tpot": 45.43551822893965,
+        "error_pct": 0.3140697078104827
+      },
+      {
+        "gpu": "rtx4090",
+        "config": "qtip3",
+        "concurrency": 1,
+        "bf16_tpot": 16.799315227500443,
+        "linear_gap_ms": -8.809631596580454,
+        "predicted_tpot": 7.9896836309199895,
+        "measured_tpot": 8.004782299878833,
+        "error_pct": -0.1886206069473304
+      },
+      {
+        "gpu": "rtx4090",
+        "config": "qtip3",
+        "concurrency": 4,
+        "bf16_tpot": 17.152075587526696,
+        "linear_gap_ms": 1.9057660235742515,
+        "predicted_tpot": 19.057841611100947,
+        "measured_tpot": 17.707365228912526,
+        "error_pct": 7.626636513846614
+      },
+      {
+        "gpu": "rtx4090",
+        "config": "qtip3",
+        "concurrency": 16,
+        "bf16_tpot": 18.070208595907534,
+        "linear_gap_ms": 23.425104620093144,
+        "predicted_tpot": 41.49531321600068,
+        "measured_tpot": 40.13266240606775,
+        "error_pct": 3.395366088961264
+      },
+      {
+        "gpu": "rtx4090",
+        "config": "qtip3",
+        "concurrency": 64,
+        "bf16_tpot": 23.35640333705434,
+        "linear_gap_ms": 24.10408829435239,
+        "predicted_tpot": 47.460491631406725,
+        "measured_tpot": 46.6644431985737,
+        "error_pct": 1.7058993492016135
+      },
+      {
+        "gpu": "rtx4090",
+        "config": "qtip4",
+        "concurrency": 1,
+        "bf16_tpot": 16.799315227500443,
+        "linear_gap_ms": -8.726729359576009,
+        "predicted_tpot": 8.072585867924435,
+        "measured_tpot": 7.764503436968179,
+        "error_pct": 3.9678317288059937
+      },
+      {
+        "gpu": "rtx4090",
+        "config": "qtip4",
+        "concurrency": 4,
+        "bf16_tpot": 17.152075587526696,
+        "linear_gap_ms": -0.267523816713865,
+        "predicted_tpot": 16.88455177081283,
+        "measured_tpot": 14.705299582275874,
+        "error_pct": 14.819502155288179
+      },
+      {
+        "gpu": "rtx4090",
+        "config": "qtip4",
+        "concurrency": 16,
+        "bf16_tpot": 18.070208595907534,
+        "linear_gap_ms": 24.635469434535224,
+        "predicted_tpot": 42.705678030442755,
+        "measured_tpot": 40.48390634290267,
+        "error_pct": 5.488036823130305
+      },
+      {
+        "gpu": "rtx4090",
+        "config": "qtip4",
+        "concurrency": 64,
+        "bf16_tpot": 23.35640333705434,
+        "linear_gap_ms": 25.30130125630722,
+        "predicted_tpot": 48.65770459336156,
+        "measured_tpot": 46.903518446262765,
+        "error_pct": 3.739988395771543
+      }
+    ],
+    "composition_error": {
+      "max_abs_pct_all": 14.819502155288179,
+      "mean_abs_pct_all": 4.912396203507572,
+      "max_abs_pct_2_3bit": 11.133356773466888
+    }
+  },
+  "composition_error": {
+    "max_abs_pct_all": 15.303489826856499,
+    "max_abs_pct_2_3bit": 7.693764829401845,
+    "mean_abs_pct_all": 7.363886491646491
+  }
+}

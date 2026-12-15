@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bringing QTIP Quantization into vLLM - final report</title>
+<style>
+  @page { size: letter; margin: 0.85in 0.9in 0.85in 0.9in; }
+  body { font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 10.5pt; line-height: 1.42;
+    color: #191919; font-variant-numeric: lining-nums; max-width: 6.7in; margin: 0 auto; }
+  h1 { font-size: 19pt; line-height: 1.2; margin: 0 0 6pt; text-align: center; }
+  .authors { text-align: center; font-size: 11pt; margin-bottom: 2pt; }
+  .affil { text-align: center; font-size: 9.5pt; color: #4a4a4a; margin-bottom: 14pt; }
+  .abstract { margin: 0 0.35in 14pt; font-size: 9.8pt; }
+  .abstract b:first-child { display: block; text-align: center; margin-bottom: 3pt; }
+  h2 { font-size: 13pt; margin: 16pt 0 5pt; break-after: avoid; }
+  h3 { font-size: 11pt; margin: 11pt 0 3pt; break-after: avoid; }
+  p { margin: 0 0 6pt; text-align: justify; hyphens: auto; }
+  ul, ol { margin: 0 0 6pt; padding-left: 20pt; }
+  li { margin-bottom: 2pt; }
+  figure { margin: 8pt 0 10pt; break-inside: avoid; }
+  figure img { width: 100%; display: block; }
+  figure.narrow img { width: 72%; margin: 0 auto; }
+  figure.mid img { width: 82%; margin: 0 auto; }
+  figure.small img { width: 62%; margin: 0 auto; }
+  figure.kv img { width: 70%; margin: 0 auto; }
+  figcaption { font-size: 9pt; line-height: 1.3; color: #333; margin-top: 3pt; }
+  table { border-collapse: collapse; margin: 6pt auto 4pt; font-size: 9pt; break-inside: avoid;
+    font-variant-numeric: lining-nums tabular-nums; }
+  th, td { padding: 2.2pt 6pt; text-align: right; }
+  th { border-bottom: 1px solid #191919; font-weight: 600; }
+  td:first-child, th:first-child { text-align: left; }
+  table.text td, table.text th { text-align: left; }
+  tr.top td { border-top: 1.4px solid #191919; }
+  tbody tr:last-child td { border-bottom: 1.4px solid #191919; }
+  thead tr:first-child th { border-top: 1.4px solid #191919; }
+  .tcap { font-size: 9pt; color: #333; text-align: center; margin: 0 0 10pt; }
+  code { font-family: Consolas, "Courier New", monospace; font-size: 8.9pt; }
+  pre { font-family: Consolas, "Courier New", monospace; font-size: 8.6pt; background: #f5f5f5;
+    padding: 6pt 8pt; margin: 4pt 0 8pt; white-space: pre-wrap; break-inside: avoid; }
+  .eq { text-align: center; margin: 5pt 0 7pt; font-style: italic; }
+  .note { border-left: 3px solid #0f4a96; padding: 2pt 8pt; background: #f2f6fb; margin: 6pt 0 8pt; }
+  .refs p { text-align: left; font-size: 9pt; margin-bottom: 3pt; padding-left: 18pt; text-indent: -18pt; }
+  .todo { background: #fff4d6; }
+  .pb { break-before: page; }
+</style>
+</head>
+<body>
+
+<h1>Bringing QTIP Quantization into vLLM:<br>Accuracy, Speed, and Where Trellis-Coded Weights Pay Off</h1>
+<div class="authors">Runxin Shao &middot; Xiaoyao Yu &middot; Yanzhe Xi</div>
+<div class="affil">Foundations of Generative AI (CS 6180), Northeastern University &middot; December 2026</div>
+
+<div class="abstract">
+<b>Abstract</b>
+QTIP is one of the most accurate published methods for 2&ndash;4-bit weight-only quantization of large language
+models: it combines Hadamard incoherence processing with trellis-coded quantization. Its released kernels, however,
+target single-request generation, and vLLM, a widely used serving engine, could not run QTIP models. We
+implemented QTIP as a quantization method in vLLM v0.32 (8 files, about 520 added lines, Triton kernels written from the
+storage format). It loads the published Llama-3.1-8B-Instruct QTIP checkpoints unchanged, decodes weights
+bit-identically to the reference implementation, and reproduces the official perplexities to within 0.003. We then
+measured quality and serving performance against BF16 and AWQ 4-bit. QTIP 3-bit matches AWQ 4-bit in perplexity and in
+ARC-Challenge and GSM8K accuracy with 28% fewer bits, QTIP 4-bit stays within 0.4 points of BF16 on ARC-Challenge, and 2-bit loses
+25 points on GSM8K although its perplexity rises by only 20%. QTIP 2-bit fits 2.3&ndash;3.0&times; as many KV-cache tokens as BF16 within 24&nbsp;GB. Speed depends
+strongly on the hardware and the batch size. At batch 1, QTIP 2-bit is 2.92&times; faster than BF16 on an L40S but only ties it on an
+A100. With four or more concurrent requests it falls to 0.33&ndash;0.48&times; BF16 on the A100, because the decoding work is
+repeated for every token (up to four tokens per step) or for every step (beyond), instead of being amortized. Two simple models explain these results. Substituting measured kernel times into the BF16 step
+time predicts end-to-end time per output token within 7.7% for 2- and 3-bit QTIP on the A100 and L40S, and within 11% on an RTX 4090. A roofline-style model shows that
+QTIP's batch-1 advantage scales with a GPU's compute per byte of memory bandwidth. Fixed before we measured the RTX 4090, it
+predicted QTIP 2-bit there at 2.32&ndash;2.77&times; BF16's speed and 0.84&ndash;0.98&times; AWQ's; we measured 2.52&times; and 0.93&times;.
+</div>
+
+<h2>1&nbsp;&nbsp;Introduction</h2>
+<p>When a large language model (LLM) generates text, each new token requires a full forward pass, and at small batch
+sizes almost all of that time goes to streaming the weights from GPU memory (HBM) into the compute units. For
+Llama-3.1-8B in BF16 that is about 15&nbsp;GB per token. <em>Weight-only quantization</em> stores weights in 2&ndash;4 bits,
+reducing these bytes by 4&ndash;8&times; and freeing memory for the key-value (KV) cache, at the cost of an extra
+decoding step before each multiplication and some loss of accuracy.</p>
+<p>Methods differ in how they trade these costs. AWQ [5] and GPTQ [4] use scalar integer codes with per-group scales:
+decoding is a multiply-add, and fast kernels such as Marlin [7] exist, but accuracy drops sharply below 4 bits.
+QTIP [1] reaches much better quality at 2&ndash;3 bits by rotating weights to be Gaussian-like and encoding them with a
+trellis code, but each weight now costs a hash, a table lookup, and a sign flip to decode. The QTIP paper measured
+speed one request at a time with its own kernels. How QTIP behaves inside a serving engine, with batching,
+CUDA graphs, and many concurrent users, was not known, and vLLM [6] did not support it.</p>
+<p>Our project closes this gap and asks three questions. <b>Q1 (correctness):</b> does QTIP in vLLM match the official
+accuracy? <b>Q2 (speed):</b> how fast is it, from 1 to 128 concurrent requests and across GPUs? <b>Q3 (quality per
+bit):</b> how much accuracy does QTIP buy relative to AWQ at a given bit width? Our contributions are:</p>
+<ol>
+  <li>An implementation of QTIP (HYB code) as a vLLM quantization method, with Triton kernels re-implemented from the
+    storage format, two execution paths chosen by the number of tokens per step, and fast Hadamard transforms
+    (Section&nbsp;4).</li>
+  <li>A four-level verification, from bit-identical decoded weights to perplexity and vLLM's regression suites
+    (Section&nbsp;5).</li>
+  <li>Serving measurements of BF16, AWQ 4-bit, and QTIP 2/3/4-bit in one engine, on A100, L40S and RTX 4090 GPUs (Section&nbsp;7).</li>
+  <li>Two analytical models that explain the measurements and predict other GPUs, including a prediction for H200 that
+    we record before measuring it, and a bound on what a better medium-batch kernel could gain (Section&nbsp;8).</li>
+</ol>
+
+<h2>2&nbsp;&nbsp;Background</h2>
+<h3>2.1&nbsp;&nbsp;Why decoding is memory-bound, and when it stops being so</h3>
+<p>A decoder step multiplies each weight matrix <i>W</i> &isin; &#8477;<sup><i>m</i>&times;<i>k</i></sup> by the activations
+of the <i>b</i> tokens in the batch. The matrix is read once per step regardless of <i>b</i>, while the arithmetic
+grows linearly with <i>b</i>. At <i>b</i>&nbsp;=&nbsp;1 the arithmetic intensity is about one multiply-add per weight, far below what
+GPUs can sustain, so time is set by bytes moved. Fewer bytes per weight then translate almost directly into
+speed. As <i>b</i> grows, computation catches up and the benefit of compression shrinks; Stage 1 of this project
+measured exactly that for AWQ (2.16&times; over BF16 at one request, 1.09&times; at 128). A quantized format whose
+decoding is itself expensive changes this picture: the decode cost is paid per weight, and possibly per token.</p>
+
+<h3>2.2&nbsp;&nbsp;QTIP: incoherence processing plus trellis-coded quantization</h3>
+<p><b>Incoherence processing.</b> Following QuIP [2] and QuIP# [3], QTIP stores each matrix in a rotated basis,
+<i>W</i> = diag(<i>S<sub>V</sub></i>)&nbsp;<i>H<sub>m</sub></i>&nbsp;<i>W&#771;</i>&nbsp;<i>H<sub>k</sub></i><sup>T</sup>&nbsp;diag(<i>S<sub>U</sub></i>), where
+<i>H</i> are Hadamard matrices and <i>S<sub>U</sub></i>, <i>S<sub>V</sub></i> are fine-tuned sign/scale vectors. The
+rotation spreads outliers so that the entries of <i>W&#771;</i> look like i.i.d. Gaussian samples (in the repository's toy
+demonstration the max/std ratio drops from 10.7 to 1.8). At inference the rotation is applied to the
+activations instead, so <i>W</i> is never rebuilt:
+<i>y</i> = ((<i>x</i>&odot;<i>S<sub>U</sub></i>)<i>H<sub>k</sub></i>&nbsp;<i>W&#771;</i><sup>T</sup>&nbsp;<i>H<sub>m</sub></i><sup>T</sup>)&odot;<i>S<sub>V</sub></i>.</p>
+<p><b>Trellis-coded quantization (TCQ).</b> Scalar quantizers are limited by a fixed gap to the rate-distortion
+bound; vector quantizers close it but their codebooks grow exponentially with dimension. TCQ [9] gets most of the vector
+gain with linear cost: the code is a bit stream, and each weight is decoded from a sliding <i>L</i>-bit window of
+the stream (the <em>bitshift trellis</em>). Consecutive windows overlap in <i>L</i>&minus;<i>kV</i> bits, so each group of
+<i>V</i> weights costs only <i>kV</i> new bits, yet it is selected from 2<sup><i>L</i></sup> trellis states. The encoder chooses the
+whole stream with the Viterbi algorithm. QTIP's HYB code uses <i>L</i>&nbsp;=&nbsp;16 and <i>V</i>&nbsp;=&nbsp;2. The window is hashed, 9 hash bits
+index a 512&times;2 codebook of FP16 pairs, and one more bit flips the sign of the first value. Each 16&times;16 tile is a
+cyclic (tail-biting) stream of 256<i>k</i> bits.</p>
+
+<h3>2.3&nbsp;&nbsp;A small experiment: why the trellis is worth its decoding cost</h3>
+<p>To make the idea concrete, we implemented a bitshift-trellis quantizer in numpy
+(<code>final/analysis/tcq_demo.py</code>, about one minute on a laptop CPU). It quantizes i.i.d. Gaussian
+data at <i>k</i>&nbsp;=&nbsp;2 bits per weight with <i>V</i>&nbsp;=&nbsp;1, a codebook trained by Lloyd-style updates on separate training
+sequences, and Viterbi encoding of 256-weight sequences. Figure&nbsp;1 shows that the mean squared error falls
+steadily as the window grows. At <i>L</i>&nbsp;=&nbsp;14 it reaches 0.0679, closing 90% of the gap between the best scalar
+quantizer (Lloyd-Max, 0.1175) and the rate-distortion bound <i>D</i>(<i>R</i>)&nbsp;=&nbsp;2<sup>&minus;2<i>R</i></sup>&nbsp;=&nbsp;0.0625. The
+demonstration is simplified: it uses a free start state, which adds (<i>L</i>&minus;<i>k</i>)/256 bits per weight, instead of
+tail-biting, and a trained table instead of QTIP's hashed HYB codebook. Still, it reproduces the core reason QTIP is
+more accurate than scalar formats at the same rate.</p>
+<p><b>Which ingredient does what?</b> A second experiment (<code>final/analysis/incoherence_ablation.py</code>) quantizes a
+synthetic 512&times;512 matrix built to mimic LLM weights: Student-t entries (4 degrees of freedom) times log-normal column scales, max/std
+23.7. It uses 2 bits per weight, before and after a randomized Hadamard rotation (max/std 4.9). With quantizers designed once for a Gaussian
+source, as QTIP's fixed hashed code is, the rotation cuts the relative error from 0.338 to 0.118 for a scalar quantizer and from
+0.155 to 0.071 for the trellis (<i>L</i>&nbsp;=&nbsp;12). After rotation, the trellis has 40% less error than the scalar quantizer. If instead the
+trellis codebook is re-trained for each matrix, it reaches 0.072 even without rotation. So the rotation's job is to make one fixed,
+data-independent code near-optimal for every matrix, so that no per-matrix codebook needs to be stored or learned. The trellis supplies the gain over
+scalar rounding. These are synthetic data, not real Llama weights.</p>
+<figure class="narrow"><img src="../figures/fig_tcq_demo.svg" alt="Trellis MSE vs window length">
+<figcaption><b>Figure 1.</b> Mean squared error of a bitshift-trellis quantizer on Gaussian data at 2 bits/weight as a
+function of the window length <i>L</i>, compared with the best scalar quantizer and the rate-distortion limit
+(128 held-out sequences of 256 values).</figcaption></figure>
+
+<h3>2.4&nbsp;&nbsp;vLLM</h3>
+<p>vLLM [6] is a serving engine built around PagedAttention, continuous batching, CUDA graphs, and torch.compile.
+Quantization formats plug in through a <code>QuantizationConfig</code> that parses a checkpoint's configuration and a
+<code>LinearMethod</code> that creates the layer parameters, post-processes them after loading, and implements
+<code>apply()</code>. Any operation that branches on the input shape must be registered as a custom op so that
+torch.compile and CUDA-graph capture treat it as opaque.</p>
+
+<h2>3&nbsp;&nbsp;Related Work</h2>
+<p><b>Scalar weight quantization.</b> GPTQ [4] quantizes column by column using second-order information. AWQ [5]
+rescales salient channels before rounding. Both store integers with per-group scales and are served by
+optimized kernels such as Marlin [7], which is what vLLM uses for the AWQ model in our experiments. <b>Vector and
+codebook quantization.</b> QuIP [2] introduced incoherence processing. QuIP# [3] added randomized Hadamard transforms and
+an <i>E</i><sub>8</sub> lattice codebook. AQLM [8] learns additive codebooks. QTIP [1] replaces the vector codebook with a trellis code,
+which lets it use effective dimension 256 at a small decoding cost. ExLlamaV3's EXL3 format adopts a QTIP-style
+trellis for local inference. <b>Serving systems.</b> vLLM [6] and similar engines optimize for throughput under many
+concurrent requests. To our knowledge, the QTIP paper evaluated speed only at batch size 1 with its own kernels, and
+serving behavior under load had not been studied. <b>Performance modeling.</b> Our cross-GPU model is a
+roofline-style analysis [10] specialized to two resources: memory bandwidth for BF16/AWQ GEMV and integer
+decode throughput for QTIP.</p>
+
+<h2>4&nbsp;&nbsp;Implementation</h2>
+<p>The implementation lives in the <code>qtip</code> branch of a vLLM fork (v0.32.0 plus commit 47ebd7b; 8 files,
+about 520 added lines). It targets the format of the published checkpoints
+(<code>relaxml/Llama-3.1-8b-Instruct-QTIP-{2,3,4}Bit</code>) and rejects any other at configuration time.</p>
+<h3>4.1&nbsp;&nbsp;Configuration and loading</h3>
+<ul>
+  <li><b>Config detection.</b> QTIP checkpoints have no <code>quantization_config</code>, only a <code>quip_params</code>
+    entry. Four lines in <code>get_config</code> map it to <code>{"quant_method": "qtip", ...}</code>. Apart from tests and documentation, these are
+    the only changes outside the quantization package. <code>QTIPConfig</code> accepts only HYB, <i>L</i>&nbsp;=&nbsp;16, <i>V</i>&nbsp;=&nbsp;2, a 9-bit codebook, 16&times;16 tiles and
+    <i>K</i>&nbsp;&isin;&nbsp;{2,3,4}. It rejects per-GPU-Hadamard (<code>TP8</code>) checkpoints and checkpoints with unquantized layers
+    (<code>skip_list</code>) with a clear error.</li>
+  <li><b>Fused layers.</b> vLLM fuses q/k/v and gate/up projections into one linear layer, but each logical matrix in a
+    QTIP checkpoint has its own <i>S<sub>U</sub></i>, <i>S<sub>V</sub></i>, and codebook. The parameters hold the shards back to back,
+    and a custom weight loader places each by <code>shard_id</code>.</li>
+  <li><b>Post-processing.</b> The published trellis layout interleaves pairs of tiles byte-wise for the reference CUDA
+    kernel. <code>repack_trellis</code> converts it once at load time into one contiguous MSB-first bit stream per tile. The
+    reference code's &divide;32 and &times;32 range scaling is folded into <i>S<sub>U</sub></i> and <i>S<sub>V</sub></i>.</li>
+</ul>
+<h3>4.2&nbsp;&nbsp;Decoding kernels</h3>
+<p>The reference CUDA kernels are GPL-3.0, so decoding was re-implemented in Triton [11] from the storage format.
+For a tile and trellis state <i>t</i>, the kernel reads two 16-bit words, extracts the 16-bit window starting at bit
+2<i>Kt</i>, and computes <i>h</i>&nbsp;=&nbsp;<i>s</i>(<i>s</i>+1). It then gathers the codebook entry at (<i>h</i>&#8811;6)&amp;511 and flips the
+sign of the first value with bit 15 of <i>h</i>. Pairs are laid out as an <code>m16n8k16</code> MMA A-fragment. For 2- and 4-bit
+codes both windows of a state pair lie in one 32-bit read; 3-bit windows can straddle a third word and need a separate
+read, which is one reason 3-bit is the slowest width at batch 1. Two execution paths are dispatched by the number of
+tokens per step (<code>FUSED_MAX_TOKENS</code>&nbsp;=&nbsp;4):</p>
+<ul>
+  <li><b>&le; 4 tokens: fused decode + GEMV</b> (<code>_gemv_kernel</code>). Weights are decoded in registers and multiplied
+    immediately. The input dimension is split across program instances (split-K) and partial sums are combined with
+    atomic adds. Decoded weights are not shared across tokens, so the decode work grows linearly with the token count.</li>
+  <li><b>&gt; 4 tokens: decode once, then cuBLAS</b> (<code>_dequantize_kernel</code>). The whole matrix is decoded to FP16 and
+    multiplied with cuBLAS, the same strategy the reference implementation uses for batch &gt; 1. Its cost is paid once per
+    step: on an A100, decoding alone takes about 0.7&nbsp;ms per decoder layer, and about 1.1&nbsp;ms including the multiply at 8&ndash;64 tokens.</li>
+</ul>
+<p>Only the decode-plus-multiply is a custom op, <code>torch.ops.vllm.qtip_gemm</code>, because it branches on the token
+count. The scaling and Hadamard work around it is left to torch.compile to fuse.</p>
+<h3>4.3&nbsp;&nbsp;Hadamard transforms</h3>
+<p>QTIP uses Hadamard matrices of size <i>n</i>&nbsp;=&nbsp;<i>K</i>&middot;2<sup><i>p</i></sup>. We apply the power-of-two factor with vLLM's
+<code>hadacore_transform</code> kernel and the remaining factor <i>K</i> with the known Hadamard matrices shipped with
+compressed-tensors (sizes 12, 28, 36, 52, 60, 108, 116, 140, 156, 172). For <code>down_proj</code> (<i>n</i>&nbsp;=&nbsp;14336&nbsp;=&nbsp;28&middot;512)
+this costs 0.53&nbsp;M multiply-adds per vector instead of 205.5&nbsp;M for a dense transform, 387&times; fewer. Checkpoints that
+need factors 20 or 124 (e.g. Llama-2-13B) are rejected. The input-side transform must use the transposed factor. The
+repository's <code>incoherence_demo.py</code> checks this, because using the untransposed factor gives an error of order 1.</p>
+<h3>4.4&nbsp;&nbsp;Limitations of the implementation</h3>
+<p>There is no tensor parallelism, checkpoints with <code>skip_list</code> (e.g. Llama-3.3-70B) and dimensions that need
+Hadamard factors 20/124 are not supported, and there is no fused kernel for 5&ndash;64 tokens per step (Section&nbsp;7.5).</p>
+
+<h2>5&nbsp;&nbsp;Verification</h2>
+<p>We verified the implementation bottom-up, so that later performance conclusions cannot be artifacts of a wrong
+implementation (Table&nbsp;1).</p>
+<table class="text">
+<thead><tr><th>Level</th><th>Check</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>1. Decode</td><td>Decoded weights of every linear-layer type of layer 0 vs. the reference, 2/3/4 bits</td><td>21/21 matrices bit-identical</td></tr>
+<tr><td>2. Layer</td><td>Layer outputs vs. the reference implementation</td><td>1.6&times;10<sup>&minus;3</sup> relative error<sup>a</sup></td></tr>
+<tr><td>3. Model</td><td>Perplexity vs. the official <code>eval_ppl.py</code> on identical token windows</td><td>&le; 0.0026 (Table&nbsp;2)</td></tr>
+<tr><td>4. Engine</td><td>New unit tests; vLLM regression suites on our branch vs. unmodified v0.32.0</td><td>6 + 5 passed; 639/5/8 on both<sup>b</sup></td></tr>
+</tbody></table>
+<div class="tcap"><b>Table 1.</b> Verification ladder. <sup>a</sup>FP16 Hadamard transform; the reference's own fused and unfused
+paths differ by about 10<sup>&minus;3</sup>. <sup>b</sup>Passed / skipped / failed; the 8 failures are identical on both and need gated
+<code>meta-llama</code> repositories the test machine cannot access.</div>
+
+<h2>6&nbsp;&nbsp;Experimental Setup</h2>
+<p><b>Models.</b> Llama-3.1-8B-Instruct [12] in BF16; a community AWQ W4 g128 checkpoint
+(<code>hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4</code>, 4.16 effective bits/weight, served with Marlin); and the
+official QTIP 2/3/4-bit checkpoints (2.01/3.01/4.01 bits/weight; 3.86/4.73/5.61&nbsp;GB on disk vs. 16.07&nbsp;GB for BF16).
+In all formats the embedding and LM head stay in BF16.
+<b>Perplexity.</b> Wikitext2 [13] test split and the first 1,100 C4 [14] validation documents, non-overlapping windows of
+8,192 tokens, the same token windows for vLLM and the official script. In vLLM, perplexity is computed from
+<code>prompt_logprobs</code> (teacher forcing).
+<b>Serving.</b> <code>vllm serve</code> with prefix caching disabled and <code>vllm bench serve</code> with random prompts:
+128 input and 512 output tokens (decode-dominated), concurrency 1, 4, 16, 64, 128. The server is restarted for each
+of 3 repetitions, and a warm-up batch runs before measuring. On the A100 all five configurations ran in one job on one GPU, and we report the mean of
+median time per output token (TPOT). <b>Hardware.</b> Serving: A100-SXM4-80GB (2.04&nbsp;TB/s) and L40S-48GB
+(0.86&nbsp;TB/s). Kernel benchmarks: A100-PCIe-80GB and L40S, using CUDA-graph timing of the four linear layers of one
+decoder layer after torch.compile. The L40S serving numbers come from one repetition per configuration. After the model of
+Section&nbsp;8 was fixed, we ran the kernel benchmark and the serving sweep on a third GPU, an RTX&nbsp;4090 24GB (1.01&nbsp;TB/s, rented
+from Vast.ai, power limit 400&nbsp;W instead of the default 450&nbsp;W), at concurrency 1, 4, 16 and 64 with two repetitions and with
+vLLM allowed 90% of the GPU's memory.</p>
+<p><b>Downstream tasks.</b> ARC-Challenge (test split, 1,172 questions, 0-shot, choice by summed log-likelihood
+(<i>acc</i>) and by log-likelihood per byte (<i>acc_norm</i>)) and GSM8K (test split, 1,319 problems, 5-shot, greedy decoding up to 256
+tokens; the answer is the number after &ldquo;####&rdquo; (<i>strict</i>) or the last number in the completion (<i>flexible</i>)).
+Our evaluator (<code>final/eval/downstream.py</code>) follows the lm-evaluation-harness task definitions inside the same vLLM
+build, so QTIP is evaluated through our implementation. It differs from lm-eval in two ways: the five GSM8K examples are the first five
+training problems, and no chat template is applied (lm-eval's default for these tasks). The numbers are therefore for comparing configurations,
+not for comparison with published scores. Because the cluster was down, these runs used an RTX&nbsp;4090 rented from Vast.ai,
+with the same package versions and with every model file checked against the hub's SHA-256 checksums
+(<code>final/cloud/</code>). All configurations answer the same questions, so differences are tested per question: we report 95%
+confidence intervals of the paired differences and exact McNemar tests (<code>final/analysis/downstream_stats.py</code>).</p>
+
+<h2>7&nbsp;&nbsp;Results</h2>
+<h3>7.1&nbsp;&nbsp;Q1: QTIP in vLLM reproduces the official accuracy</h3>
+<table>
+<thead><tr><th></th><th>bits/weight</th><th>Wikitext2 vLLM</th><th>official</th><th>C4 vLLM</th><th>official</th><th>paper (W2)</th></tr></thead>
+<tbody>
+<tr><td>BF16</td><td>16</td><td>6.4987</td><td>6.4997</td><td>8.0222</td><td>8.0225</td><td>6.50</td></tr>
+<tr><td>AWQ W4 g128</td><td>4.16</td><td>6.8079</td><td>&ndash;</td><td>8.3520</td><td>&ndash;</td><td>&ndash;</td></tr>
+<tr><td>QTIP 4-bit</td><td>4.01</td><td>6.6066</td><td>6.6091</td><td>8.1279</td><td>8.1280</td><td>6.61</td></tr>
+<tr><td>QTIP 3-bit</td><td>3.01</td><td>6.8035</td><td>6.8039</td><td>8.3138</td><td>8.3145</td><td>6.80</td></tr>
+<tr><td>QTIP 2-bit</td><td>2.01</td><td>7.8192</td><td>7.8195</td><td>9.1987</td><td>9.1991</td><td>7.82</td></tr>
+</tbody></table>
+<div class="tcap"><b>Table 2.</b> Perplexity at context 8,192 (lower is better). "official" is QTIP's unmodified
+<code>eval_ppl.py</code> on the same token windows. The largest vLLM-vs-official gap is 0.0026 (4-bit, Wikitext2).</div>
+<p>Across all six QTIP checks, vLLM matches the official evaluation to within 0.0026 perplexity, and the official numbers match the
+paper to within 0.004. Together with the bit-identical decoded weights (Table&nbsp;1), this answers Q1: the
+implementation is correct, so the speed results below measure QTIP itself and not a bug.</p>
+
+<h3>7.2&nbsp;&nbsp;Q3: quality per bit</h3>
+<figure><img src="../figures/fig_quality.svg" alt="Perplexity and task accuracy vs bits">
+<figcaption><b>Figure 2.</b> Quality versus bits per weight (log scale): Wikitext2 perplexity (left) and task accuracy (middle,
+right; error bars are one standard error). QTIP 3-bit matches AWQ 4-bit on all three. At 2 bits, GSM8K falls much further than
+perplexity or ARC-C.</figcaption></figure>
+<p>QTIP 3-bit reaches the perplexity of AWQ 4-bit (Wikitext2 6.80 vs. 6.81; C4 8.31 vs. 8.35) with 28% fewer bits per
+weight, and QTIP 4-bit is within 0.11 of BF16 on both datasets (AWQ 4-bit: +0.31 and +0.33). QTIP 2-bit costs
++1.32 Wikitext2 perplexity in 3.86&nbsp;GB instead of 16.07&nbsp;GB.</p>
+<table>
+<thead><tr><th></th><th>bits/weight</th><th>ARC-C acc</th><th>ARC-C acc_norm</th><th>GSM8K flexible</th><th>GSM8K strict</th></tr></thead>
+<tbody>
+<tr><td>BF16</td><td>16</td><td>53.7 &plusmn; 1.5</td><td>56.4 &plusmn; 1.4</td><td>76.3 &plusmn; 1.2</td><td>71.9 &plusmn; 1.2</td></tr>
+<tr><td>AWQ W4 g128</td><td>4.16</td><td>52.0 &plusmn; 1.5</td><td>53.8 &plusmn; 1.5</td><td>71.3 &plusmn; 1.2</td><td>70.6 &plusmn; 1.3</td></tr>
+<tr><td>QTIP 4-bit</td><td>4.01</td><td>53.2 &plusmn; 1.5</td><td>56.0 &plusmn; 1.5</td><td>73.5 &plusmn; 1.2</td><td>73.5 &plusmn; 1.2</td></tr>
+<tr><td>QTIP 3-bit</td><td>3.01</td><td>50.1 &plusmn; 1.5</td><td>53.8 &plusmn; 1.5</td><td>70.1 &plusmn; 1.3</td><td>70.1 &plusmn; 1.3</td></tr>
+<tr><td>QTIP 2-bit</td><td>2.01</td><td>46.7 &plusmn; 1.5</td><td>50.6 &plusmn; 1.5</td><td>50.9 &plusmn; 1.4</td><td>51.0 &plusmn; 1.4</td></tr>
+</tbody></table>
+<div class="tcap"><b>Table 3.</b> Downstream accuracy in percent (&plusmn; one standard error; ARC-Challenge 0-shot, n&nbsp;=&nbsp;1,172;
+GSM8K 5-shot, n&nbsp;=&nbsp;1,319), all inside our vLLM build on one RTX&nbsp;4090.</div>
+<p>Perplexity is only a proxy, so we also measured task accuracy (Table&nbsp;3). For GSM8K we take flexible extraction as the
+primary metric. BF16 often ends with &ldquo;The answer is&nbsp;N.&rdquo; instead of the few-shot &ldquo;####&nbsp;N&rdquo; format
+(84 of 1,319 answers, against 11&ndash;31 for the quantized models), and strict matching counts those as wrong. The task results agree with
+perplexity on the ranking, and add three findings. (i) QTIP 4-bit is the closest to BF16: &minus;0.4 points on both ARC-C metrics
+(95% CI of the paired difference [&minus;1.6,&nbsp;+0.8]) and &minus;2.8 on GSM8K [&minus;4.7,&nbsp;&minus;0.9]. It is ahead of AWQ 4-bit on all four
+metrics (+1.3 to +3.0 points), significantly on two (p&nbsp;=&nbsp;0.01 and 0.02, uncorrected). (ii) QTIP 3-bit and AWQ 4-bit are
+statistically indistinguishable on all four metrics (differences between &minus;1.9 and 0.0 points, all p&nbsp;&ge;&nbsp;0.06), so the 28%
+saving in bits per weight costs no measurable accuracy. (iii) At 2 bits, multi-step reasoning suffers far more than perplexity suggests.
+From 3 to 2 bits, GSM8K falls by 19 points (70.1 to 50.9) while ARC-C falls by 3.4 and perplexity rises by 1.0 (15%). QTIP 2-bit is
+usable for short-answer tasks, but not as a replacement for the full model on arithmetic reasoning.</p>
+
+<h3>7.3&nbsp;&nbsp;Q2: serving speed on an A100</h3>
+<figure><img src="../figures/fig_a100_sweep.svg" alt="A100 TPOT sweep">
+<figcaption><b>Figure 3.</b> A100-SXM4: time per output token (left) and speed-up over BF16 (right) versus the number
+of concurrent requests.</figcaption></figure>
+<table>
+<thead><tr><th>TPOT (ms), concurrency</th><th>1</th><th>4</th><th>16</th><th>64</th><th>128</th><th>TTFT c=1</th><th>tok/s c=128</th></tr></thead>
+<tbody>
+<tr><td>BF16</td><td>10.79</td><td>10.92</td><td>11.83</td><td>17.58</td><td>21.65</td><td>23</td><td>5,646</td></tr>
+<tr><td>AWQ W4 (Marlin)</td><td>5.00</td><td>5.31</td><td>6.40</td><td>13.08</td><td>20.04</td><td>22</td><td>6,060</td></tr>
+<tr><td>QTIP 4-bit</td><td>11.13</td><td>24.42</td><td>36.02</td><td>39.98</td><td>46.68</td><td>49</td><td>2,676</td></tr>
+<tr><td>QTIP 3-bit</td><td>15.06</td><td>31.36</td><td>35.51</td><td>39.73</td><td>46.25</td><td>49</td><td>2,700</td></tr>
+<tr><td>QTIP 2-bit</td><td>10.76</td><td>22.60</td><td>35.84</td><td>39.95</td><td>46.40</td><td>48</td><td>2,690</td></tr>
+</tbody></table>
+<div class="tcap"><b>Table 4.</b> A100-SXM4-80GB serving results (mean of 3 server restarts; standard deviation of TPOT
+&lt; 0.2&nbsp;ms everywhere). TTFT: median time to first token (ms); tok/s: output throughput.</div>
+<p>On the A100, QTIP has no speed advantage at any load. At one request, 2-bit ties BF16 (1.00&times;), 4-bit is at
+0.97&times; and 3-bit at 0.72&times;, while AWQ is 2.16&times; faster. At four requests the fused path decodes every weight four
+times and QTIP drops to 0.35&ndash;0.48&times;. From 16 requests on, all three bit widths take the same time, 22&ndash;25&nbsp;ms per
+step more than BF16. That is the cost of decoding the whole model to FP16 once per step, which depends on the number of weights
+and not on the bit width. Throughput at 128 requests is under half of BF16's, and prefill also pays the decode-once cost
+(TTFT about 48&nbsp;ms vs. 23&nbsp;ms).</p>
+
+<h3>7.4&nbsp;&nbsp;Q2: batch 1 across GPUs</h3>
+<figure><img src="../figures/fig_batch1_gpus.svg" alt="batch-1 speed-ups on A100, L40S and RTX 4090">
+<figcaption><b>Figure 4.</b> Batch-1 speed-up over BF16 on the A100-SXM4, the L40S and the RTX&nbsp;4090 (same model, engine and
+workload).</figcaption></figure>
+<p>The L40S has less than half the A100's memory bandwidth, but more SMs at a higher clock. There, the picture
+reverses (Figure&nbsp;4, Table&nbsp;5): BF16 slows to 21.3&nbsp;ms per token, while QTIP gets faster. QTIP 2-bit is 2.92&times; faster than BF16 and even 4%
+faster than AWQ 4-bit, with half of AWQ's bits per weight in the linear layers. At equal quality, QTIP 3-bit is 17% slower than AWQ 4-bit
+(8.87 vs. 7.56&nbsp;ms). Marlin is a heavily optimized CUDA kernel, and our 3-bit path lacks the shared-read trick of the
+2/4-bit paths.</p>
+<table>
+<thead><tr><th>L40S, concurrency 1</th><th>bits</th><th>TPOT (ms)</th><th>vs. BF16</th><th>TTFT (ms)</th><th>KV tokens</th></tr></thead>
+<tbody>
+<tr><td>BF16</td><td>16</td><td>21.26</td><td>1.00&times;</td><td>31</td><td>196,864</td></tr>
+<tr><td>AWQ W4 (Marlin)</td><td>4.16</td><td>7.56</td><td>2.81&times;</td><td>18</td><td>268,912</td></tr>
+<tr><td>QTIP 4-bit</td><td>4.01</td><td>9.01</td><td>2.36&times;</td><td>58</td><td>263,760</td></tr>
+<tr><td>QTIP 3-bit</td><td>3.01</td><td>8.87</td><td>2.40&times;</td><td>58</td><td>269,024</td></tr>
+<tr><td>QTIP 2-bit</td><td>2.01</td><td>7.28</td><td>2.92&times;</td><td>57</td><td>277,232</td></tr>
+</tbody></table>
+<div class="tcap"><b>Table 5.</b> L40S-48GB, batch 1 (one repetition per configuration; P50 and P99 TPOT differ by &lt; 0.1&nbsp;ms).</div>
+<p><b>A third GPU.</b> The RTX&nbsp;4090 has about the L40S's bandwidth (1.01&nbsp;TB/s) and slightly fewer SMs (128 vs. 142) at the
+same rated clock. We measured it only after the model of Section&nbsp;8 was fixed (Section&nbsp;8.2 compares the two). The picture is the L40S's
+(Figure&nbsp;4, Table&nbsp;6). At batch 1 QTIP 2-bit is 2.52&times; faster than BF16 but 8% slower than AWQ 4-bit, and QTIP 3-bit is 29% slower than
+AWQ. Unlike on the A100, QTIP 2-bit is still faster than BF16 at four concurrent requests (1.26&times;). From 16 requests on, all three
+bit widths run at 0.45&ndash;0.51&times; BF16, 21&ndash;24&nbsp;ms per step slower, close to the A100's decode-once cost. On this 24&nbsp;GB card QTIP 2-bit
+leaves room for 130k KV-cache tokens against BF16's 44k (2.98&times;).</p>
+<table>
+<thead><tr><th>RTX 4090</th><th>bits</th><th>TPOT, c&nbsp;=&nbsp;1 (ms)</th><th>vs. BF16</th><th>TPOT, c&nbsp;=&nbsp;4 (ms)</th><th>vs. BF16</th><th>KV tokens</th></tr></thead>
+<tbody>
+<tr><td>BF16</td><td>16</td><td>16.80</td><td>1.00&times;</td><td>17.15</td><td>1.00&times;</td><td>43,712</td></tr>
+<tr><td>AWQ W4 (Marlin)</td><td>4.16</td><td>6.18</td><td>2.72&times;</td><td>6.36</td><td>2.70&times;</td><td>122,288</td></tr>
+<tr><td>QTIP 4-bit</td><td>4.01</td><td>7.76</td><td>2.16&times;</td><td>14.71</td><td>1.17&times;</td><td>116,912</td></tr>
+<tr><td>QTIP 3-bit</td><td>3.01</td><td>8.00</td><td>2.10&times;</td><td>17.71</td><td>0.97&times;</td><td>122,176</td></tr>
+<tr><td>QTIP 2-bit</td><td>2.01</td><td>6.66</td><td>2.52&times;</td><td>13.66</td><td>1.26&times;</td><td>130,384</td></tr>
+</tbody></table>
+<div class="tcap"><b>Table 6.</b> RTX 4090 24GB, concurrency 1 and 4, mean of two repetitions (they differ by &lt; 0.05&nbsp;ms). KV tokens:
+vLLM's KV-cache size with 90% of the GPU's memory.</div>
+
+<h3>7.5&nbsp;&nbsp;Kernel-level analysis: decoding is compute-bound</h3>
+<p>Two observations explain the end-to-end results. First, on a single 4096&times;4096 matrix at one token, the official
+CUDA kernel takes 12.6&nbsp;&micro;s at 2 bits and 13.5&nbsp;&micro;s at 4 bits, and ours takes 17.7&nbsp;&micro;s at 2 bits (BF16 cuBLAS: 19.5&nbsp;&micro;s). Halving
+the bytes barely changes the time, so on the A100 QTIP is limited by how many trellis states it can decode per
+second, not by bandwidth. Our 2-bit kernel reaches an effective 237&nbsp;GB/s, about 12% of peak. Second, the
+fused path's time grows linearly with tokens (261&nbsp;&rarr;&nbsp;381&nbsp;&rarr;&nbsp;663&nbsp;&micro;s per layer for 1, 2, 4 tokens at 2 bits), while
+the decode-once path costs about 1.1&nbsp;ms per layer from 8 to 64 tokens, almost independent of the batch and about 3&ndash;4&times; the BF16 matmul (Figure&nbsp;5).</p>
+<figure class="mid"><img src="../figures/fig_kernel_regimes.svg" alt="kernel time vs tokens per step">
+<figcaption><b>Figure 5.</b> Time of the four linear layers of one decoder layer versus tokens per decoding step
+(A100-PCIe, torch.compile, CUDA-graph timing). Shaded: the fused path; right: decode once, then cuBLAS.</figcaption></figure>
+<p>We also tried a fused tensor-core kernel for medium batches, which decodes a 32&times;64 block in registers and multiplies it
+with <code>tl.dot</code>. Its acceptance criterion was set in advance: at least 1.5&times; faster than decode-then-cuBLAS at
+8&ndash;64 tokens. It reached 1.48&ndash;1.70&times; at 8 tokens, 1.07&ndash;1.24&times; at 16, and only 0.22&ndash;0.24&times; at 64, because every group of
+tokens re-decodes the weights. It was therefore not integrated.</p>
+
+<h3>7.6&nbsp;&nbsp;Memory: more room for the KV cache</h3>
+<figure class="kv"><img src="../figures/fig_kv_capacity.svg" alt="KV cache capacity">
+<figcaption><b>Figure 6.</b> KV-cache capacity when vLLM may use 30% of an 80&nbsp;GB A100 (24&nbsp;GB, the size of a consumer
+card).</figcaption></figure>
+<p>In a 24&nbsp;GB budget, QTIP 2-bit fits 150k KV-cache tokens, 2.34&times; as many as BF16 and slightly more than AWQ (2.22&times;).
+On a real 24&nbsp;GB card, the RTX&nbsp;4090 with 90% of its memory, the ratio is 2.98&times; (Table&nbsp;6), because BF16's 15&nbsp;GiB of weights
+leave a smaller share of the budget for the cache.
+On memory-limited GPUs this means more or longer concurrent requests, at the cost of slower steps on high-bandwidth
+cards.</p>
+
+<h2>8&nbsp;&nbsp;Explaining and Predicting Performance</h2>
+<p>All analyses in this section use only the measurements above, and are reproduced by
+<code>python final/analysis/perf_model.py</code>.</p>
+<h3>8.1&nbsp;&nbsp;The linear layers explain the whole end-to-end gap</h3>
+<p>If QTIP changes only the linear layers, its time per output token at concurrency <i>c</i> should be</p>
+<div class="eq">TPOT<sub>QTIP</sub>(c) = TPOT<sub>BF16</sub>(c) + 32 &middot; [ t<sub>QTIP</sub>(c) &minus; t<sub>BF16</sub>(c) ],</div>
+<p>where <i>t</i>(<i>c</i>) is the measured linear-layer time of one decoder layer with <i>c</i> tokens per step. This model
+has no fitted parameters. Figure&nbsp;7 compares it with the 18 measured QTIP points. For 2- and 3-bit QTIP, all 12 points (A100 at five
+concurrencies, L40S at one) agree within 7.7%. So nothing else in vLLM, whether scheduling, attention, or memory
+management, behaves differently for QTIP. The five A100 4-bit points are over-predicted by 13&ndash;15% (the L40S 4-bit point is within 3.2%). Part of this is known: the
+4-bit kernel benchmark ran without torch.compile fusion. The remaining gap at high concurrency (about 0.2&nbsp;ms per layer) is not yet
+explained.</p>
+<p>The RTX&nbsp;4090, measured after this analysis, adds 12 points (concurrency 1, 4, 16 and 64). At 1, 16 and 64 requests all three bit
+widths agree within 5.5%, and the A100's 4-bit over-prediction does not recur. At 4 requests the formula over-predicts by 7.6&ndash;14.8%
+(2-bit: 11.1%). Part of the bias is a benchmark artifact: the 4090's 72&nbsp;MB L2 cache holds the BF16 <code>o_proj</code> weight
+(34&nbsp;MB), which the benchmark then reads at 1.75&times; the DRAM bandwidth. This inflates the measured QTIP&ndash;BF16 gap by about
+0.5&nbsp;ms per token.</p>
+<figure class="small"><img src="../figures/fig_model_parity.svg" alt="parity plot">
+<figcaption><b>Figure 7.</b> Predicted (from kernel times) versus measured TPOT for QTIP 2/3/4-bit. Diamonds: RTX&nbsp;4090,
+measured after the model was fixed. Shaded: &plusmn;10%.</figcaption></figure>
+
+<h3>8.2&nbsp;&nbsp;A roofline-style model across GPUs</h3>
+<p>At batch 1 we model each component by the resource that limits it:</p>
+<div class="eq">t<sub>BF16</sub> = bytes / (&eta; B), &nbsp;&nbsp; t<sub>QTIP2</sub> = max( (n<sub>w</sub>/2) / (&kappa; &middot; SMs &middot; f), bytes<sub>2-bit</sub> / (&eta; B) ),</div>
+<div class="eq">TPOT = 32 &middot; t<sub>layer</sub> + t<sub>LM head</sub> + t<sub>fixed</sub>,</div>
+<p>where <i>B</i> is the memory bandwidth, &eta; the achieved fraction of it, <i>n<sub>w</sub></i>&nbsp;=&nbsp;218.1&nbsp;M weights per decoder layer
+(two per trellis state), and &kappa; the trellis states decoded per SM per clock cycle. The BF16 LM head (1.05&nbsp;GB) is bandwidth-bound,
+and <i>t</i><sub>fixed</sub> covers attention, normalization, sampling and scheduling. For AWQ we fit its own &eta;<sub>AWQ</sub> from its
+batch-1 TPOT. Calibrating on each measured GPU gives Table&nbsp;7.</p>
+<table>
+<thead><tr><th>Calibration</th><th>&eta; (BF16)</th><th>&kappa; (states/SM/cycle)</th><th>t<sub>fixed</sub> (ms)</th><th>&eta;<sub>AWQ</sub></th></tr></thead>
+<tbody>
+<tr><td>A100 (kernels: PCIe; TPOT: SXM4)</td><td>0.789</td><td>2.74</td><td>1.46</td><td>0.616</td></tr>
+<tr><td>L40S</td><td>0.857</td><td>2.11</td><td>1.00</td><td>0.817</td></tr>
+</tbody></table>
+<div class="tcap"><b>Table 7.</b> Model constants calibrated on the two measured GPUs.</div>
+<p><b>Out-of-sample check.</b> With &kappa; taken from the A100 alone and scaled by SM count &times; clock, the model predicts
+an L40S QTIP 2-bit layer time of 111&nbsp;&micro;s (measured 145, &minus;23%) and a TPOT of 5.98&nbsp;ms (measured 7.28, &minus;18%). The
+direction and size of the effect are right, but Ada decodes about 23% fewer states per SM per cycle than Ampere in our kernel.
+We therefore use per-architecture &kappa; where it was measured, and for other GPUs report a band spanning both calibrations.</p>
+<p><b>Out-of-sample test on a third GPU.</b> Table&nbsp;8 was computed before we measured the RTX&nbsp;4090, and the model was not changed
+afterwards. At batch 1, QTIP 2-bit measured 2.52&times; faster than BF16 (predicted 2.32&ndash;2.77&times;) and 0.93&times; AWQ 4-bit's speed
+(predicted 0.84&ndash;0.98&times;), both inside the predicted bands. The absolute times are not: the model over-predicted BF16, AWQ and QTIP 2-bit
+TPOT by 12&ndash;15% (measured 16.8, 6.2 and 6.7&nbsp;ms; band mid-points 19.4, 6.9 and 7.6&nbsp;ms). The 4090 reaches 93% of its rated
+bandwidth in the BF16 layers (A100 79%, L40S 86%; <code>o_proj</code> excluded because of the L2 artifact above), and it decodes 2.45 trellis states per SM per
+rated clock cycle, 16% more than the L40S of the same architecture. Consumer cards often run above their rated boost clock
+(nvidia-smi reported 2.57&nbsp;GHz against the rated 2.52&nbsp;GHz during the run), but we have no clock record for the L40S, so we cannot
+separate clock from other effects. Because these errors push every format the same way, the model's ratios are more reliable
+than its absolute times.</p>
+<p><b>Where QTIP pays off.</b> Setting t<sub>QTIP2</sub>&nbsp;=&nbsp;t<sub>BF16</sub> shows that QTIP 2-bit ties BF16 when
+SMs&middot;GHz&nbsp;&asymp;&nbsp;72&ndash;102&times; the bandwidth in TB/s, and ties AWQ 4-bit at 216&ndash;373&times;. Figure&nbsp;8 places common GPUs on this map.
+The A100 sits inside the BF16 band (measured 1.00&times;), the L40S lies above the AWQ band (measured 1.04&times; faster than AWQ), and
+the RTX&nbsp;4090 lies inside it (measured 0.93&times; AWQ's speed).</p>
+<table>
+<thead><tr><th>GPU (predicted)</th><th>TB/s</th><th>SMs&middot;GHz / TB/s</th><th>QTIP2 vs. BF16</th><th>QTIP2 vs. AWQ 4-bit</th></tr></thead>
+<tbody>
+<tr><td>H200</td><td>4.80</td><td>54</td><td>0.58&ndash;0.88&times;</td><td>0.27&ndash;0.48&times;</td></tr>
+<tr><td>H100 SXM5</td><td>3.35</td><td>78</td><td>0.76&ndash;1.14&times;</td><td>0.33&ndash;0.58&times;</td></tr>
+<tr><td>RTX 3090</td><td>0.94</td><td>148</td><td>1.64&ndash;1.90&times;</td><td>0.71&ndash;0.80&times;</td></tr>
+<tr><td>A10</td><td>0.60</td><td>203</td><td>2.14&ndash;2.46&times;</td><td>0.91&ndash;1.00&times;</td></tr>
+<tr><td>RTX 4090 (measured afterwards: 2.52&times;, 0.93&times;)</td><td>1.01</td><td>320</td><td>2.32&ndash;2.77&times;</td><td>0.84&ndash;0.98&times;</td></tr>
+<tr><td>L4</td><td>0.30</td><td>394</td><td>2.98&ndash;3.40&times;</td><td>1.00&ndash;1.09&times;</td></tr>
+<tr class="top"><td>A100 SXM4 (measured 1.00&times;, 0.46&times;)</td><td>2.04</td><td>75</td><td>0.91&ndash;1.08&times;</td><td>0.43&ndash;0.50&times;</td></tr>
+<tr><td>L40S (measured 2.92&times;, 1.04&times;)</td><td>0.86</td><td>414</td><td>2.79&ndash;3.33&times;</td><td>0.99&ndash;1.16&times;</td></tr>
+</tbody></table>
+<div class="tcap"><b>Table 8.</b> Batch-1 predictions. The RTX&nbsp;4090 row was computed before that GPU was measured. Bottom rows are
+in-sample consistency checks, not validation.</div>
+<figure class="mid"><img src="../figures/fig_gpu_map.svg" alt="GPU map">
+<figcaption><b>Figure 8.</b> Memory bandwidth versus SMs &times; boost clock (public specifications). Bands: where QTIP 2-bit
+ties BF16 or AWQ 4-bit at batch 1. Filled points are measured (circles: the GPUs the model was built from; diamond: the
+RTX&nbsp;4090, measured afterwards). Hollow points are model predictions, labeled with the predicted batch-1 speed-up of QTIP 2-bit
+over BF16.</figcaption></figure>
+<div class="note"><b>Recorded prediction.</b> Before running it, we predict that QTIP 2-bit at batch 1 on an H200 runs at
+0.58&ndash;0.88&times; BF16 (BF16 4.6&ndash;5.4&nbsp;ms vs. QTIP 6.1&ndash;8.1&nbsp;ms per token). The H200 sweep (<code>sweep_all.sbatch</code>, concurrency 1)
+will test it. The main risk is Hopper's decode rate per SM, for which we have no calibration.</div>
+
+<h3>8.3&nbsp;&nbsp;How much could a better medium-batch kernel help?</h3>
+<p>The decode-once path pays to write and re-read an FP16 copy of every matrix in every step. A kernel that decodes each
+weight once per step and shares it, in registers or shared memory, across all tokens would avoid that. An optimistic bound for
+it is QTIP's one-token time (one full decode pass) plus the extra multiply work BF16 needs for <i>c</i> tokens:
+t<sub>ideal</sub>(c) = t<sub>QTIP</sub>(1) + [t<sub>BF16</sub>(c) &minus; t<sub>BF16</sub>(1)]. Inserted into the composition formula of Section&nbsp;8.1,
+this gives Table&nbsp;9.</p>
+<table>
+<thead><tr><th>A100, QTIP 2-bit, concurrency</th><th>1</th><th>4</th><th>16</th><th>64</th><th>128</th></tr></thead>
+<tbody>
+<tr><td>Measured TPOT (ms)</td><td>10.8</td><td>22.6</td><td>35.8</td><td>40.0</td><td>46.4</td></tr>
+<tr><td>Shared-decode bound (ms)</td><td>10.0</td><td>10.1</td><td>11.1</td><td>16.8</td><td>20.9</td></tr>
+<tr><td>Possible gain</td><td>1.07&times;</td><td>2.23&times;</td><td>3.24&times;</td><td>2.38&times;</td><td>2.22&times;</td></tr>
+<tr><td>Bound vs. BF16</td><td>1.08&times;</td><td>1.08&times;</td><td>1.07&times;</td><td>1.05&times;</td><td>1.04&times;</td></tr>
+<tr><td>AWQ 4-bit vs. BF16 (measured)</td><td>2.16&times;</td><td>2.06&times;</td><td>1.85&times;</td><td>1.34&times;</td><td>1.08&times;</td></tr>
+</tbody></table>
+<div class="tcap"><b>Table 9.</b> Optimistic bound for a shared-decode kernel on the A100 (model, not measurement;
+<code>headroom()</code> in <code>perf_model.py</code>). The 3- and 4-bit bounds are 0.76&ndash;0.92&times; BF16.</div>
+<p>Such a kernel would make QTIP 2.2&ndash;3.2&times; faster at 4&ndash;128 concurrent requests, but even then it would only reach parity with BF16 on the
+A100, and stay behind AWQ at every load. On high-bandwidth GPUs the limit is the decode arithmetic itself, not the
+current kernel design. Better kernels can remove QTIP's batching penalty but cannot make it faster than BF16 there.</p>
+
+<h2>9&nbsp;&nbsp;Discussion and Limitations</h2>
+<p><b>When to use QTIP.</b> QTIP's strength is quality per bit and memory. It gives AWQ-4-bit quality at 3 bits, in perplexity and in task accuracy, a 2-bit model that is usable for short answers but weak at multi-step reasoning,
+and 2.3&ndash;3.0&times; the KV cache of BF16 within 24&nbsp;GB. Its speed depends on the deployment. On GPUs with high compute per byte of bandwidth and at small batch
+sizes, as in local chat or a single-user assistant, it is fast. On the L40S and the RTX&nbsp;4090 QTIP 2-bit measured 2.9&times; and 2.5&times; faster than
+BF16 and within 8% of AWQ, and the model predicts 1.6&ndash;3.4&times; over BF16 and 0.7&ndash;1.1&times; AWQ's speed for L4, A10 and RTX&nbsp;3090. On HBM-heavy data-center GPUs (A100, H100, H200) under concurrent load, AWQ with Marlin, or plain BF16,
+is faster. The reason is structural, not a tuning issue. Trellis decoding is integer-compute work per weight, and the current
+kernels pay it per token (fused path) or per step (decode-once path).</p>
+<p><b>Threats to validity.</b> (i) One model family and size (Llama-3.1-8B). (ii) The L40S serving numbers come from one
+repetition per configuration, run in three jobs on the same GPU type and driver; the RTX&nbsp;4090 numbers come from one rented
+machine with a lowered power limit. (iii) Kernel benchmarks reuse the same weights,
+so smaller matrices partly stay in L2 cache (96&nbsp;MB on the L40S, 72&nbsp;MB on the RTX&nbsp;4090). This flatters some BF16 numbers there; the
+batch-1 conclusions rely on end-to-end TPOT. (iv) The A100 kernel benchmarks ran on the PCIe variant and the serving runs on
+SXM4; the model uses each variant's specifications. (v) The cross-GPU model has two calibration points and one out-of-sample test, and Hopper is
+extrapolated. (vi) Task accuracy covers two tasks with fixed few-shot examples and one run each; the 4-bit comparisons with AWQ are not corrected for multiple testing.</p>
+<p><b>Future work.</b> A split-K kernel that decodes each block once and shares it across all tokens in the step, which is the
+missing piece for 5&ndash;64 tokens (worth up to 2.2&ndash;3.2&times; on the A100, Section&nbsp;8.3); the shared-read trick for 3-bit; tensor parallelism and <code>skip_list</code> support, which
+would let a 2-bit Llama-3.3-70B (about 21&nbsp;GB) run on a 24&nbsp;GB card; more downstream tasks and model sizes; the H200 test of Section&nbsp;8.2; and
+an upstream pull request to vLLM (a draft description is in the repository).</p>
+
+<h2>10&nbsp;&nbsp;Conclusion</h2>
+<p>We brought QTIP into vLLM with a verified implementation that loads the published checkpoints and reproduces the official
+accuracy. Serving measurements show a sharp split. QTIP buys excellent quality per bit and memory everywhere, and speed only where
+decoding compute is cheap relative to memory bandwidth and batches are small. Two simple models account for the measured
+numbers, predicted a third GPU's batch-1 speed-ups before it was measured, and give a rule of thumb for any GPU: compare its
+SMs &times; clock with its bandwidth.</p>
+
+<h2>Contributions</h2>
+<p class="todo">[Draft, to be confirmed by each member.] <b>Runxin Shao:</b> vLLM integration and Triton kernels,
+verification, all GPU experiments (Stages 1&ndash;2), the draft upstream pull request. <b>Xiaoyao Yu:</b> [to be
+filled]. <b>Yanzhe Xi:</b> analysis and performance models (<code>final/analysis/</code>), trellis experiment, downstream evaluation and
+the RTX&nbsp;4090 runs (<code>final/eval/</code>, <code>final/cloud/</code>), figures, poster, and this report. [Edit as appropriate.]</p>
+
+<h2>Acknowledgements</h2>
+<p>Experiments ran on Northeastern University's Explorer cluster; the downstream evaluations ran on a GPU rented from Vast.ai during the cluster's outage. We thank the QTIP authors for releasing their checkpoints
+and reference code.</p>
+
+<h2>References</h2>
+<div class="refs">
+<p>[1] A. Tseng, Q. Sun, D. Hou, C. De Sa. QTIP: Quantization with Trellises and Incoherence Processing. NeurIPS 2024. arXiv:2406.11235.</p>
+<p>[2] J. Chee, Y. Cai, V. Kuleshov, C. De Sa. QuIP: 2-Bit Quantization of Large Language Models With Guarantees. NeurIPS 2023.</p>
+<p>[3] A. Tseng, J. Chee, Q. Sun, V. Kuleshov, C. De Sa. QuIP#: Even Better LLM Quantization with Hadamard Incoherence and Lattice Codebooks. ICML 2024.</p>
+<p>[4] E. Frantar, S. Ashkboos, T. Hoefler, D. Alistarh. GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers. ICLR 2023.</p>
+<p>[5] J. Lin, J. Tang, H. Tang, S. Yang, W.-M. Chen, W.-C. Wang, G. Xiao, X. Dang, C. Gan, S. Han. AWQ: Activation-aware Weight Quantization for On-Device LLM Compression and Acceleration. MLSys 2024.</p>
+<p>[6] W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. E. Gonzalez, H. Zhang, I. Stoica. Efficient Memory Management for Large Language Model Serving with PagedAttention. SOSP 2023.</p>
+<p>[7] E. Frantar, R. L. Castro, J. Chen, T. Hoefler, D. Alistarh. MARLIN: Mixed-Precision Auto-Regressive Parallel Inference on Large Language Models. PPoPP 2025. arXiv:2408.11743.</p>
+<p>[8] V. Egiazarian, A. Panferov, D. Kuznedelev, E. Frantar, A. Babenko, D. Alistarh. Extreme Compression of Large Language Models via Additive Quantization. ICML 2024.</p>
+<p>[9] M. W. Marcellin, T. R. Fischer. Trellis Coded Quantization of Memoryless and Gauss-Markov Sources. IEEE Transactions on Communications, 38(1), 1990.</p>
+<p>[10] S. Williams, A. Waterman, D. Patterson. Roofline: An Insightful Visual Performance Model for Multicore Architectures. Communications of the ACM, 52(4), 2009.</p>
+<p>[11] P. Tillet, H. T. Kung, D. Cox. Triton: An Intermediate Language and Compiler for Tiled Neural Network Computations. MAPL 2019.</p>
+<p>[12] Llama Team, AI @ Meta. The Llama 3 Herd of Models. arXiv:2407.21783, 2024.</p>
+<p>[13] S. Merity, C. Xiong, J. Bradbury, R. Socher. Pointer Sentinel Mixture Models. ICLR 2017.</p>
+<p>[14] C. Raffel et al. Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer. JMLR 21, 2020.</p>
+</div>
+
+<h2 class="pb">Appendix A&nbsp;&nbsp;Reproducing this report</h2>
+<pre># measured data: already in the repository (stage1/results, stage2/results)
+python final/analysis/perf_model.py     # Section 8, writes final/analysis/out/perf_model.json
+python final/analysis/tcq_demo.py       # Section 2.3, about 1 minute on a CPU
+python final/analysis/incoherence_ablation.py   # Section 2.3, about 1 minute
+python final/analysis/make_figures.py   # all figures, PNG and SVG, into final/figures/
+python final/tools/render.py all        # poster and report PDFs (needs Edge or Chrome)
+
+# GPU experiments (Explorer, SLURM)
+sbatch stage2/sbatch/sweep_all.sbatch                                   # A100 serving sweep
+sbatch --gres=gpu:l40s:1 --export=ALL,TAG=l40s,CONCURRENCIES=1 stage2/sbatch/sweep_all.sbatch
+sbatch final/eval/downstream.sbatch                                     # Q3 downstream tasks on the cluster
+
+# without the cluster: one rented GPU (final/cloud/README.md)
+final/cloud/cloud.sh push|start|status|fetch &lt;user@host&gt; &lt;port&gt;  # evals, kernels, sweep
+python final/analysis/downstream_stats.py                               # Section 7.2 paired tests</pre>
+
+<h2>Appendix B&nbsp;&nbsp;Per-layer kernel times</h2>
+<table>
+<thead><tr><th>Tokens per step</th><th>1</th><th>2</th><th>4</th><th>8</th><th>64</th><th>256</th></tr></thead>
+<tbody>
+<tr><td>BF16 (&micro;s)</td><td>286</td><td>284</td><td>285</td><td>288</td><td>396</td><td>689</td></tr>
+<tr><td>QTIP 2-bit</td><td>261</td><td>381</td><td>663</td><td>1,093</td><td>1,152</td><td>1,639</td></tr>
+<tr><td>QTIP 3-bit</td><td>397</td><td>557</td><td>942</td><td>1,093</td><td>1,155</td><td>1,673</td></tr>
+<tr><td>QTIP 4-bit<sup>a</sup></td><td>344</td><td>507</td><td>809</td><td>1,180</td><td>1,265</td><td>1,880</td></tr>
+</tbody></table>
+<div class="tcap"><b>Table B1.</b> Four linear layers of one Llama-3.1-8B decoder layer, A100-PCIe-80GB, torch.compile, CUDA-graph
+timing. At one token, L40S: BF16 589, QTIP 2/3/4-bit 145/177/183&nbsp;&micro;s; RTX&nbsp;4090: BF16 446, QTIP 2/3/4-bit 138/169/173&nbsp;&micro;s. <sup>a</sup>Not fused by torch.compile in the
+benchmark.</div>
+
+</body>
+</html>

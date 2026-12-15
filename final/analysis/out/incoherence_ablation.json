@@ -1,0 +1,23 @@
+{
+ "shape": [
+  512,
+  512
+ ],
+ "bits": 2,
+ "L": 12,
+ "data": "Student-t(df=4) x log-normal(0.6) column scales",
+ "max_over_std": {
+  "raw": 23.655165350118132,
+  "rotated": 4.862169563352041
+ },
+ "relative_error": {
+  "scalar_fitted_raw": 0.2823483760547906,
+  "scalar_fixed_raw": 0.33763554529610723,
+  "trellis_fitted_raw": 0.07152746395498874,
+  "trellis_fixed_raw": 0.1545805315302572,
+  "scalar_fitted_rotated": 0.11757064827006368,
+  "scalar_fixed_rotated": 0.11757355515077918,
+  "trellis_fitted_rotated": 0.06940750356821473,
+  "trellis_fixed_rotated": 0.07143150446185496
+ }
+}

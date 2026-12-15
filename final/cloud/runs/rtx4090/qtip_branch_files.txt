@@ -1,0 +1,8 @@
+M	docs/features/quantization/README.md
+A	docs/features/quantization/qtip.md
+A	tests/kernels/quantization/test_qtip.py
+A	tests/quantization/test_qtip.py
+M	vllm/model_executor/layers/quantization/__init__.py
+A	vllm/model_executor/layers/quantization/qtip.py
+A	vllm/model_executor/layers/quantization/utils/qtip_utils.py
+M	vllm/transformers_utils/config.py
