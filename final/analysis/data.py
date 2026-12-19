@@ -60,7 +60,7 @@ def kv_tokens(gpu):
 def kernels(gpu):
     """Per-layer kernel times (us) summed over the four linear layers of one decoder layer:
     {(bits, tokens): {"bf16", "qtip", "dequant", "fused"}}. "qtip" is the torch.compile'd
-    QTIP apply (Hadamard + decode + matmul), the number used in docs/10."""
+    QTIP apply (Hadamard + decode + matmul), the number used in Section 7.5 of the report."""
     rows = json.loads((S2 / f"kernels_{gpu}.json").read_text())
     out = {}
     for r in rows:

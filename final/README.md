@@ -20,7 +20,6 @@ rented GPU (`cloud/`), and the H200 serving sweep on Explorer (`stage2/results/h
 | `eval/` | Q3 downstream evaluation (ARC-Challenge, GSM8K); results of the RTX 4090 run in `eval/results/rtx4090/` |
 | `cloud/` | one-command runner for a rented GPU (evals, kernels, sweep) while the cluster is down; see `cloud/README.md` |
 | `tools/render.py` | HTML → PDF for poster and report (headless Edge or Chrome) |
-| `tools/pdf2png.ps1` | Windows only: rasterize PDF pages to PNG for a visual check |
 
 ## Rebuild everything (CPU only, about 3 minutes)
 
