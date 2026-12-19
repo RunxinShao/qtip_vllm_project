@@ -592,12 +592,6 @@ decoding compute is cheap relative to memory bandwidth and batches are small. Tw
 numbers. Before two further GPUs were measured, they predicted QTIP's batch-1 speed-up over BF16 on both correctly (they missed AWQ
 on the H200). They give a rule of thumb for any GPU: compare its SMs &times; clock with its bandwidth.</p>
 
-<h2>Contributions</h2>
-<p class="todo">[Draft, to be confirmed by each member.] <b>Runxin Shao:</b> vLLM integration and Triton kernels,
-verification, all GPU experiments (Stages 1&ndash;2), the draft upstream pull request. <b>Xiaoyao Xu:</b> [to be
-filled]. <b>Yanzhe Xi:</b> analysis and performance models (<code>final/analysis/</code>), trellis experiment, downstream evaluation and
-the RTX&nbsp;4090 runs (<code>final/eval/</code>, <code>final/cloud/</code>), figures, poster, and this report. [Edit as appropriate.]</p>
-
 <h2>Acknowledgements</h2>
 <p>Experiments ran on Northeastern University's Explorer cluster; the downstream evaluations ran on a GPU rented from Vast.ai during the cluster's outage. We thank the QTIP authors for releasing their checkpoints
 and reference code.</p>
