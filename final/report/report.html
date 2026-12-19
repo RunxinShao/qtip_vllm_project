@@ -7,7 +7,7 @@
   @page { size: letter; margin: 0.85in 0.9in 0.85in 0.9in; }
   body { font-family: Cambria, Charter, Georgia, "Times New Roman", serif; font-size: 10.5pt; line-height: 1.42;
     color: #191919; font-variant-numeric: lining-nums; max-width: 6.7in; margin: 0 auto; }
-  h1 { font-size: 19pt; line-height: 1.2; margin: 0 0 6pt; text-align: center; }
+  h1 { font-size: 17pt; line-height: 1.2; margin: 0 0 6pt; text-align: center; }
   .authors { text-align: center; font-size: 11pt; margin-bottom: 2pt; }
   .affil { text-align: center; font-size: 9.5pt; color: #4a4a4a; margin-bottom: 14pt; }
   .abstract { margin: 0 0.35in 14pt; font-size: 9.8pt; }
@@ -51,7 +51,8 @@
 
 <h1>Bringing QTIP Quantization into vLLM:<br>Accuracy, Speed, and Where Trellis-Coded Weights Pay Off</h1>
 <div class="authors">Runxin Shao &middot; Yanzhe Xi &middot; Xiaoyao Xu</div>
-<div class="affil">Foundations for Generative AI (CS 6180), Northeastern University &middot; December 2026</div>
+<div class="affil" style="margin-bottom:2pt">Foundations for Generative AI (CS 6180), Northeastern University &middot; December 2026</div>
+<div class="affil">Code: <a href="https://github.com/RunxinShao/qtip_vllm_project">github.com/RunxinShao/qtip_vllm_project</a> &middot; vLLM implementation: <a href="https://github.com/RunxinShao/vllm/tree/qtip">github.com/RunxinShao/vllm/tree/qtip</a></div>
 
 <div class="abstract">
 <b>Abstract</b>
@@ -85,7 +86,8 @@ decoding is a multiply-add, and fast kernels such as Marlin [7] exist, but accur
 QTIP [1] reaches much better quality at 2&ndash;3 bits by rotating weights to be Gaussian-like and encoding them with a
 trellis code, but each weight now costs a hash, a table lookup, and a sign flip to decode. The QTIP paper measured
 speed one request at a time with its own kernels. How QTIP behaves inside a serving engine, with batching,
-CUDA graphs, and many concurrent users, was not known, and vLLM [6] did not support it.</p>
+CUDA graphs, and many concurrent users, was not known, and vLLM [6] did not support it: a request for QTIP support
+(vLLM issue #11416 [17], opened in December 2024) was closed for inactivity in January 2026 without an implementation.</p>
 <p>Our project closes this gap and asks three questions. <b>Q1 (correctness):</b> does QTIP in vLLM match the official
 accuracy? <b>Q2 (speed):</b> how fast is it, from 1 to 128 concurrent requests and across GPUs? <b>Q3 (quality per
 bit):</b> how much accuracy does QTIP buy relative to AWQ at a given bit width? Our contributions are:</p>
@@ -167,7 +169,9 @@ an <i>E</i><sub>8</sub> lattice codebook. AQLM [8] learns additive codebooks. QT
 which lets it use effective dimension 256 at a small decoding cost. ExLlamaV3's EXL3 format adopts a QTIP-style
 trellis for local inference. <b>Serving systems.</b> vLLM [6] and similar engines optimize for throughput under many
 concurrent requests. To our knowledge, the QTIP paper evaluated speed only at batch size 1 with its own kernels, and
-serving behavior under load had not been studied. <b>Performance modeling.</b> Our cross-GPU model is a
+serving behavior under load had not been studied. In the vLLM request for QTIP support [17], one participant asked whether a 2-bit
+backend could approach an 8&times; speed-up over BF16; Section&nbsp;7 measures at most 2.92&times; (L40S, one request) and a slowdown
+under concurrent load. <b>Performance modeling.</b> Our cross-GPU model is a
 roofline-style analysis [10] specialized to two resources: memory bandwidth for BF16/AWQ GEMV and integer
 decode throughput for QTIP.</p>
 <p><b>Where this project sits.</b> Work on quantization formats asks how much accuracy survives per bit and, to our knowledge,
@@ -273,8 +277,8 @@ the H200 prediction was committed to the repository on 14 December (commit de693
 on the rented RTX&nbsp;4090 it was 3.7.1, the one difference from Explorer's package set that matters for our Triton kernels
 (<code>final/cloud/runs/rtx4090/freeze_diff.txt</code>). The reference perplexities use the official QTIP code at commit e90c668
 with PyTorch 2.4.0 and CUDA 12.1. Exact package lists are in <code>env/versions/</code>.</p>
-<p><b>Downstream tasks.</b> ARC-Challenge (test split, 1,172 questions, 0-shot, choice by summed log-likelihood
-(<i>acc</i>) and by log-likelihood per byte (<i>acc_norm</i>)) and GSM8K (test split, 1,319 problems, 5-shot, greedy decoding up to 256
+<p><b>Downstream tasks.</b> ARC-Challenge [15] (test split, 1,172 questions, 0-shot, choice by summed log-likelihood
+(<i>acc</i>) and by log-likelihood per byte (<i>acc_norm</i>)) and GSM8K [16] (test split, 1,319 problems, 5-shot, greedy decoding up to 256
 tokens; the answer is the number after &ldquo;####&rdquo; (<i>strict</i>) or the last number in the completion (<i>flexible</i>)).
 Our evaluator (<code>final/eval/downstream.py</code>) follows the lm-evaluation-harness task definitions inside the same vLLM
 build, so QTIP is evaluated through our implementation. It differs from lm-eval in two ways: the five GSM8K examples are the first five
@@ -612,6 +616,10 @@ and reference code.</p>
 <p>[12] Llama Team, AI @ Meta. The Llama 3 Herd of Models. arXiv:2407.21783, 2024.</p>
 <p>[13] S. Merity, C. Xiong, J. Bradbury, R. Socher. Pointer Sentinel Mixture Models. ICLR 2017.</p>
 <p>[14] C. Raffel et al. Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer. JMLR 21, 2020.</p>
+<p>[15] P. Clark et al. Think You Have Solved Question Answering? Try ARC, the AI2 Reasoning Challenge. arXiv:1803.05457, 2018.</p>
+<p>[16] K. Cobbe et al. Training Verifiers to Solve Math Word Problems. arXiv:2110.14168, 2021.</p>
+<p>[17] vLLM issue #11416, &ldquo;[Feature]: QTIP Quantization&rdquo;. Opened 22 December 2024, closed as stale on 10 January 2026.
+https://github.com/vllm-project/vllm/issues/11416</p>
 </div>
 
 <h2 class="pb">Appendix A&nbsp;&nbsp;Reproducing this report and tracing its numbers</h2>
