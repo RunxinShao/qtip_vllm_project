@@ -1,0 +1,648 @@
+From 47ebd7b91d92d5139c31f915b01dda3a0f2d5296 Mon Sep 17 00:00:00 2001
+From: runxin shao <shaorunxinnb@gmail.com>
+Date: Mon, 7 Dec 2026 02:01:37 -0800
+Subject: [PATCH] [Quantization] Add QTIP (HYB code) weight-only quantization
+
+Run the published QTIP checkpoints (L=16, V=2, 9-bit codebook, 16x16 tiles,
+2/3/4 bits per weight) on CUDA. The method is detected from the
+`quip_params` entry of the model config.
+
+Decoding is reimplemented from the storage format in Triton (the reference
+implementation is GPL-licensed): a fused decode+GEMV kernel for steps with up
+to 4 tokens and a decode-to-FP16 kernel followed by cuBLAS for larger steps.
+Hadamard transforms use hadacore and the known Hadamard matrices shipped with
+compressed-tensors.
+
+Configs the kernels cannot run (other codes, per-GPU-Hadamard TP8
+checkpoints, checkpoints with unquantized layers in `skip_list`) are rejected
+when the config is parsed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Signed-off-by: runxin shao <shaorunxinnb@gmail.com>
+---
+ docs/features/quantization/README.md          |   2 +
+ docs/features/quantization/qtip.md            |  29 +++
+ tests/kernels/quantization/test_qtip.py       |  53 ++++
+ tests/quantization/test_qtip.py               |  39 +++
+ .../layers/quantization/__init__.py           |   3 +
+ .../layers/quantization/qtip.py               | 231 ++++++++++++++++++
+ .../layers/quantization/utils/qtip_utils.py   | 158 ++++++++++++
+ vllm/transformers_utils/config.py             |   6 +-
+ 8 files changed, 520 insertions(+), 1 deletion(-)
+ create mode 100644 docs/features/quantization/qtip.md
+ create mode 100644 tests/kernels/quantization/test_qtip.py
+ create mode 100644 tests/quantization/test_qtip.py
+ create mode 100644 vllm/model_executor/layers/quantization/qtip.py
+ create mode 100644 vllm/model_executor/layers/quantization/utils/qtip_utils.py
+
+diff --git a/docs/features/quantization/README.md b/docs/features/quantization/README.md
+index ba1a5b8..c57a08e 100644
+--- a/docs/features/quantization/README.md
++++ b/docs/features/quantization/README.md
+@@ -19,6 +19,7 @@ The following are the supported quantization formats for vLLM:
+ - [NVIDIA Model Optimizer](modelopt.md)
+ - [Online Quantization](online.md)
+ - [AMD Quark](quark.md)
++- [QTIP](qtip.md)
+ - [Quantized KV Cache](quantized_kvcache.md)
+ - [TorchAO](torchao.md)
+ - [FP8 ViT Encoder Attention](fp8_vit_attn.md)
+@@ -75,6 +76,7 @@ th:not(:first-child) {
+ | bitsandbytes              | ✅︎    | ✅︎     | ✅︎     | ✅︎  | ✅︎     | ❌      | ❌        | ❌      | ❌      |
+ | DeepSpeedFP               | ✅︎    | ✅︎     | ✅︎     | ✅︎  | ✅︎     | ❌      | ❌        | ❌      | ❌      |
+ | GGUF                      | ✅︎    | ✅︎     | ✅︎     | ✅︎  | ✅︎     | ✅︎      | ❌        | ❌      | ❌      |
++| QTIP                      | ❌    | ❌     | ✅︎     | ✅︎  | ✅︎     | ❌      | ❌        | ❌      | ❌      |
+ 
+ - Volta refers to SM 7.0, Turing to SM 7.5, Ampere to SM 8.0/8.6, Ada to SM 8.9, and Hopper to SM 9.0.
+ - ✅︎ indicates that the quantization method is supported on the specified hardware.
+diff --git a/docs/features/quantization/qtip.md b/docs/features/quantization/qtip.md
+new file mode 100644
+index 0000000..4a390d6
+--- /dev/null
++++ b/docs/features/quantization/qtip.md
+@@ -0,0 +1,29 @@
++# QTIP
++
++[QTIP](https://arxiv.org/abs/2406.11235) is a weight-only quantization method that
++makes weight matrices approximately Gaussian with random Hadamard transforms and
++quantizes them with a trellis code, reaching 2 to 4 bits per weight.
++
++vLLM runs the published checkpoints that use the HYB code (`L=16`, `V=2`,
++9-bit tunable codebook, 16x16 tiles), for example the
++[relaxml QTIP collection](https://huggingface.co/collections/relaxml/qtip-quantized-models-66fa253ad3186746f4b62803).
++The quantization method is detected from the `quip_params` entry of the model
++config:
++
++```bash
++vllm serve relaxml/Llama-3.1-8b-Instruct-QTIP-2Bit
++```
++
++Steps with up to 4 tokens decode the weights inside a fused GEMV
++kernel; larger steps decode each weight matrix to FP16 and use a dense GEMM.
++
++Limitations:
++
++- Tensor parallelism is not supported.
++- Checkpoints quantized with per-GPU Hadamard transforms (names ending in `TP8`)
++  are not supported.
++- Layer dimensions whose Hadamard factor is 20 or 124 (for example Llama 2 13B,
++  hidden size 5120) are not supported.
++- Checkpoints that leave some layers unquantized (`skip_list` in `quip_params`,
++  for example Llama 3.3 70B) are not supported.
++- Requires compute capability 8.0 or newer.
+diff --git a/tests/kernels/quantization/test_qtip.py b/tests/kernels/quantization/test_qtip.py
+new file mode 100644
+index 0000000..d793716
+--- /dev/null
++++ b/tests/kernels/quantization/test_qtip.py
+@@ -0,0 +1,53 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""QTIP decode kernels against a plain PyTorch decoder of the same bitstreams."""
++
++import pytest
++import torch
++
++from vllm.model_executor.layers.quantization.utils import qtip_utils
++from vllm.platforms import current_platform
++
++if not current_platform.is_cuda():
++    pytest.skip("QTIP kernels require CUDA.", allow_module_level=True)
++
++
++def _reference_dequantize(words, codebook, m, k):
++    bits = words.shape[1] // 16
++    w = words.view(torch.int16).long() & 0xFFFF
++    window = (w << 16) | w.roll(-1, dims=1)
++    pos = torch.arange(128, device=words.device) * 2 * bits
++    state = (window[:, pos // 16] >> (16 - pos % 16)) & 0xFFFF
++    h = state * (state + 1)
++    vals = codebook[(h >> 6) & 511].float()
++    vals[..., 0] *= 1 - 2 * ((h >> 15) & 1)
++    t = torch.arange(128, device=words.device)
++    row = (t % 2) * 8 + t // 16
++    col = (t // 2 % 2) * 8 + (t // 4 % 4) * 2
++    tiles = torch.empty(words.shape[0], 16, 16, device=words.device)
++    tiles[:, row, col] = vals[..., 0]
++    tiles[:, row, col + 1] = vals[..., 1]
++    return tiles.view(m // 16, k // 16, 16, 16).transpose(1, 2).reshape(m, k)
++
++
++@pytest.mark.parametrize("bits", [2, 3, 4])
++@pytest.mark.parametrize("m,k", [(1024, 4096), (4096, 14336)])
++def test_qtip_kernels(bits, m, k):
++    torch.manual_seed(0)
++    words = (
++        torch.randint(
++            -(2**15), 2**15, (m // 16 * (k // 16), 16 * bits), dtype=torch.int16
++        )
++        .cuda()
++        .view(torch.uint16)
++    )
++    codebook = torch.randn(512, 2, dtype=torch.float16, device="cuda")
++    ref = _reference_dequantize(words, codebook, m, k)
++
++    w = qtip_utils.dequantize(words, codebook, m, k)
++    torch.testing.assert_close(w.float(), ref, rtol=0, atol=0)
++
++    for tokens in (1, 3):
++        x = torch.randn(tokens, k, dtype=torch.float16, device="cuda")
++        y = qtip_utils.gemm(x, words, codebook, m)
++        torch.testing.assert_close(y, x.float() @ ref.T, rtol=1e-3, atol=1e-2)
+diff --git a/tests/quantization/test_qtip.py b/tests/quantization/test_qtip.py
+new file mode 100644
+index 0000000..78cc5dc
+--- /dev/null
++++ b/tests/quantization/test_qtip.py
+@@ -0,0 +1,39 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""Tests of QTIP config parsing and a published QTIP checkpoint.
++
++Run `pytest tests/quantization/test_qtip.py`.
++"""
++
++import pytest
++
++from tests.quantization.utils import is_quant_method_supported
++from vllm.model_executor.layers.quantization.qtip import QTIPConfig
++
++MODEL = "relaxml/Llama-3.1-8b-Instruct-QTIP-2Bit"
++
++
++@pytest.mark.parametrize(
++    "override",
++    [{"K": 5}, {"td_x": 8}, {"split_for_tp": True}, {"skip_list": ["0_v"]}],
++)
++def test_qtip_config_rejects_unsupported(override):
++    """Checkpoints the kernels cannot run must fail at config parsing, not with
++    a weight-loading error."""
++    config = {"K": 2, "L": 16, "V": 2, "tlut_bits": 9, **override}
++    with pytest.raises(ValueError):
++        QTIPConfig.from_config(config)
++
++
++@pytest.mark.skipif(
++    not is_quant_method_supported("qtip"),
++    reason="QTIP is not supported on this GPU type.",
++)
++def test_qtip_generation(vllm_runner):
++    """A single request uses the fused GEMV path, a batch of 16 the dequantize
++    path."""
++    prompt = "The capital of France is"
++    with vllm_runner(MODEL, max_model_len=1024) as llm:
++        outputs = llm.generate_greedy([prompt], max_tokens=16)
++        outputs += llm.generate_greedy([prompt] * 16, max_tokens=16)
++    assert all("Paris" in text for _, text in outputs)
+diff --git a/vllm/model_executor/layers/quantization/__init__.py b/vllm/model_executor/layers/quantization/__init__.py
+index 39e613a..afd7f74 100644
+--- a/vllm/model_executor/layers/quantization/__init__.py
++++ b/vllm/model_executor/layers/quantization/__init__.py
+@@ -37,6 +37,7 @@ QuantizationMethods = Literal[
+     "gpt_oss_mxfp4",
+     "deepseek_v4_fp8",
+     "online",
++    "qtip",
+     # Below are online quant shorthand names (see vllm.config.quantization).
+     # Listed here as strings to avoid a circular import; kept in sync with
+     # _ONLINE_SHORTHANDS by the assertion in get_quantization_config().
+@@ -151,6 +152,7 @@ def get_quantization_config(quantization: str) -> type[QuantizationConfig]:
+     from .moe_wna16 import MoeWNA16Config
+     from .mxfp4 import GptOssMxfp4Config, Mxfp4Config
+     from .online.base import OnlineQuantizationConfig
++    from .qtip import QTIPConfig
+     from .torchao import TorchAOConfig
+ 
+     method_to_config: dict[str, type[QuantizationConfig]] = {
+@@ -178,6 +180,7 @@ def get_quantization_config(quantization: str) -> type[QuantizationConfig]:
+         "deepseek_v4_fp8": deepseek_config,
+         "humming": HummingConfig,
+         "online": OnlineQuantizationConfig,
++        "qtip": QTIPConfig,
+         # MiniMax-style checkpoints tag `quant_method: "mxfp8"`; load with the
+         # ModelOpt MXFP8 config (same format). The "mxfp8" online shorthand
+         # below only applies to the `--quantization mxfp8` CLI path.
+diff --git a/vllm/model_executor/layers/quantization/qtip.py b/vllm/model_executor/layers/quantization/qtip.py
+new file mode 100644
+index 0000000..052ac46
+--- /dev/null
++++ b/vllm/model_executor/layers/quantization/qtip.py
+@@ -0,0 +1,231 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""QTIP checkpoints (https://arxiv.org/abs/2406.11235) using the HYB code.
++
++Each quantized linear layer computes ``y = H(H(x * SU) @ Ŵᵀ) * SV`` where ``H``
++is an orthonormal Hadamard transform and ``Ŵ`` is decoded from trellis
++bitstreams (see ``qtip_utils``).
++"""
++
++from functools import partial
++from typing import Any
++
++import torch
++from compressed_tensors.transform.utils.hadamard import (
++    _fetch_hadamard_divisor,
++    is_pow2,
++)
++
++from vllm import _custom_ops as ops
++from vllm.model_executor.layers.linear import LinearBase, LinearMethodBase
++from vllm.model_executor.layers.quantization import QuantizationMethods
++from vllm.model_executor.layers.quantization.base_config import (
++    QuantizationConfig,
++    QuantizeMethodBase,
++)
++from vllm.model_executor.layers.quantization.utils import qtip_utils
++from vllm.model_executor.utils import set_weight_attrs
++from vllm.utils.torch_utils import direct_register_custom_op
++
++_HYB_PARAMS = {
++    "L": 16,
++    "V": 2,
++    "tlut_bits": 9,
++    "decode_mode": "quantlut_sym",
++    "td_x": 16,
++    "td_y": 16,
++    "split_for_tp": False,
++}
++# Non-power-of-2 Hadamard sizes of QTIP whose matrices compressed-tensors ships
++# identically (its 20x20 and 124x124 differ).
++_HADAMARD_SIZES = (12, 28, 36, 52, 60, 108, 116, 140, 156, 172)
++
++
++class QTIPConfig(QuantizationConfig):
++    def __init__(self, bits: int) -> None:
++        super().__init__()
++        self.bits = bits
++
++    def __repr__(self) -> str:
++        return f"QTIPConfig(bits={self.bits})"
++
++    def get_name(self) -> QuantizationMethods:
++        return "qtip"
++
++    def get_supported_act_dtypes(self) -> list[torch.dtype]:
++        return [torch.float16, torch.bfloat16]
++
++    @classmethod
++    def get_min_capability(cls) -> int:
++        return 80
++
++    @staticmethod
++    def get_config_filenames() -> list[str]:
++        return []
++
++    @classmethod
++    def from_config(cls, config: dict[str, Any]) -> "QTIPConfig":
++        if config.get("K") not in (2, 3, 4) or any(
++            config.get(key, value) != value for key, value in _HYB_PARAMS.items()
++        ):
++            raise ValueError(
++                f"Unsupported QTIP config {config}: only the HYB code "
++                f"({_HYB_PARAMS}) with K in (2, 3, 4) is supported."
++            )
++        if config.get("skip_list"):
++            raise ValueError(
++                "QTIP checkpoints with unquantized layers "
++                f"(skip_list={config['skip_list']}) are not supported."
++            )
++        return cls(config["K"])
++
++    def get_quant_method(
++        self, layer: torch.nn.Module, prefix: str
++    ) -> QuantizeMethodBase | None:
++        return QTIPLinearMethod(self) if isinstance(layer, LinearBase) else None
++
++
++def _load_shard(param, loaded_weight, loaded_shard_id=None, *, sizes=None):
++    shard = loaded_shard_id
++    if shard is None:
++        shard = getattr(loaded_weight, "shard_id", 0)
++    shard = {"q": 0, "k": 1, "v": 2}.get(shard, shard)
++    if sizes is None:
++        dst = param.data[shard]
++    else:
++        dst = param.data.narrow(0, sum(sizes[:shard]), sizes[shard])
++    assert dst.shape == loaded_weight.shape, (dst.shape, loaded_weight.shape)
++    dst.copy_(loaded_weight)
++
++
++def _hadamard_factor(n: int, device: torch.device) -> torch.Tensor | None:
++    """The K x K factor (scaled by 1/sqrt(K)) of QTIP's size-n Hadamard
++    transform, n = K * 2^p, or None if n is a power of 2."""
++    if is_pow2(n):
++        return None
++    k = next((k for k in _HADAMARD_SIZES if n % k == 0 and is_pow2(n // k)), None)
++    if k is None:
++        raise ValueError(f"QTIP: no supported Hadamard factor for dimension {n}.")
++    return (_fetch_hadamard_divisor(k, torch.float32, device) / k**0.5).half()
++
++
++def _hadamard(x: torch.Tensor, had: torch.Tensor | None) -> torch.Tensor:
++    n = x.shape[-1]
++    if had is None:
++        return ops.hadacore_transform(x.reshape(-1, n), inplace=False).view_as(x)
++    y = ops.hadacore_transform(x.reshape(-1, n // had.shape[0]), inplace=False)
++    return (had @ y.view(-1, had.shape[0], n // had.shape[0])).view_as(x)
++
++
++class QTIPLinearMethod(LinearMethodBase):
++    """Every logical weight of a fused layer (e.g. q, k and v) is a separate
++    QTIP matrix with its own SU, SV and codebook."""
++
++    def __init__(self, quant_config: QTIPConfig):
++        self.bits = quant_config.bits
++
++    def create_weights(
++        self,
++        layer: torch.nn.Module,
++        input_size_per_partition: int,
++        output_partition_sizes: list[int],
++        input_size: int,
++        output_size: int,
++        params_dtype: torch.dtype,
++        **extra_weight_attrs,
++    ):
++        if (
++            input_size_per_partition != input_size
++            or sum(output_partition_sizes) != output_size
++        ):
++            raise ValueError("QTIP does not support tensor parallelism.")
++        k, n = input_size, len(output_partition_sizes)
++        if k % 128 or any(m % 32 for m in output_partition_sizes):
++            raise ValueError(
++                f"Unsupported QTIP layer shape {output_partition_sizes}x{k}."
++            )
++        sizes = layer.qtip_out_sizes = list(output_partition_sizes)
++        rows = layer.qtip_rows = [m // 16 * (k // 16) for m in sizes]
++
++        def add(name: str, data: torch.Tensor, shard_sizes=None):
++            param = torch.nn.Parameter(data, requires_grad=False)
++            loader = partial(_load_shard, sizes=shard_sizes)
++            set_weight_attrs(param, {"weight_loader": loader})
++            layer.register_parameter(name, param)
++
++        add("trellis", torch.empty(sum(rows), 16 * self.bits, dtype=torch.int16), rows)
++        add("SU", torch.empty(n, k, dtype=torch.float32))
++        add("SV", torch.empty(output_size, dtype=torch.float32), sizes)
++        add("tlut", torch.empty(n, 512, 2, dtype=torch.float32))
++
++    def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
++        k, device = layer.SU.shape[1], layer.SU.device
++        layer.trellis.data = torch.cat(
++            [
++                qtip_utils.repack_trellis(t, m, k, self.bits)
++                for t, m in zip(
++                    layer.trellis.split(layer.qtip_rows), layer.qtip_out_sizes
++                )
++            ]
++        )
++        # Fold the reference implementation's /32 and *32 range scaling.
++        layer.SU.data /= 32
++        layer.SV.data *= 32
++        layer.tlut.data = layer.tlut.data.half()
++        had_in = _hadamard_factor(k, device)
++        layer.register_buffer(
++            "had_in", None if had_in is None else had_in.T, persistent=False
++        )
++        for s, m in enumerate(layer.qtip_out_sizes):
++            layer.register_buffer(
++                f"had_out{s}", _hadamard_factor(m, device), persistent=False
++            )
++
++    def apply(
++        self,
++        layer: torch.nn.Module,
++        x: torch.Tensor,
++        bias: torch.Tensor | None = None,
++    ) -> torch.Tensor:
++        x2 = x.reshape(-1, x.shape[-1])
++        h = _hadamard((x2 * layer.SU[:, None]).half(), layer.had_in)
++        shards = zip(
++            layer.trellis.split(layer.qtip_rows),
++            layer.SV.split(layer.qtip_out_sizes),
++            layer.tlut,
++        )
++        y = torch.cat(
++            [
++                _hadamard(
++                    torch.ops.vllm.qtip_gemm(h[s], words, codebook, sv.numel()),
++                    getattr(layer, f"had_out{s}"),
++                )
++                * sv
++                for s, (words, sv, codebook) in enumerate(shards)
++            ],
++            dim=-1,
++        ).to(x.dtype)
++        if bias is not None:
++            y += bias
++        return y.view(*x.shape[:-1], -1)
++
++
++def _qtip_gemm(
++    h: torch.Tensor, words: torch.Tensor, codebook: torch.Tensor, m: int
++) -> torch.Tensor:
++    if h.shape[0] <= qtip_utils.FUSED_MAX_TOKENS:
++        return qtip_utils.gemm(h, words, codebook, m).half()
++    return h @ qtip_utils.dequantize(words, codebook, m, h.shape[1]).T
++
++
++def _qtip_gemm_fake(
++    h: torch.Tensor, words: torch.Tensor, codebook: torch.Tensor, m: int
++) -> torch.Tensor:
++    return h.new_empty(h.shape[0], m)
++
++
++direct_register_custom_op(
++    op_name="qtip_gemm",
++    op_func=_qtip_gemm,
++    fake_impl=_qtip_gemm_fake,
++)
+diff --git a/vllm/model_executor/layers/quantization/utils/qtip_utils.py b/vllm/model_executor/layers/quantization/utils/qtip_utils.py
+new file mode 100644
+index 0000000..1032567
+--- /dev/null
++++ b/vllm/model_executor/layers/quantization/utils/qtip_utils.py
+@@ -0,0 +1,158 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""Kernels for QTIP HYB weights (L=16, V=2, 9-bit codebook, 16x16 tiles).
++
++A tile's 256 weights are stored as a cyclic bitstream of 256*K bits. Weight pair
++``t`` is decoded from the 16-bit window starting at bit ``2*K*t``: the window is
++hashed, 9 hash bits index the 512x2 codebook and one bit flips the sign of the
++first value. Pair ``t`` sits in tile row ``8*(t%2) + t//16`` and columns
++``c, c+1`` with ``c = 8*(t//2%2) + 2*(t//4%4)`` (an m16n8k16 MMA A-fragment).
++"""
++
++import torch
++
++from vllm.triton_utils import tl, triton
++from vllm.utils.platform_utils import num_compute_units
++
++# Above this many tokens, decoding the weight once and using cuBLAS is faster.
++FUSED_MAX_TOKENS = 4
++
++
++def repack_trellis(trellis: torch.Tensor, m: int, k: int, bits: int) -> torch.Tensor:
++    """Convert the published layout (pairs of tiles interleaved byte-wise for the
++    reference CUDA kernel) to one contiguous MSB-first bitstream per tile."""
++    b = trellis.view(torch.uint8).view(m // 32, k // 32, 32, 2, 2, bits)
++    b = b.permute(0, 4, 1, 3, 2, 5).flip(-1).reshape(m // 16, k // 16, 16 * bits, 2)
++    return b.flip(-1).contiguous().view(torch.uint16).view(-1, 16 * bits)
++
++
++@triton.jit
++def _windows(BITS: tl.constexpr):
++    """For each state [d, r, p] = ``16r + 2p + d`` of a tile (tile row ``8d + r``):
++    its first 16-bit word, the next word (cyclic), and the right shift that
++    extracts its 16-bit window from ``first << 16 | next``."""
++    d = tl.arange(0, 2)[:, None, None]
++    r = tl.arange(0, 8)[None, :, None]
++    p = tl.arange(0, 8)[None, None, :]
++    pos = (r * 16 + p * 2) * (2 * BITS)
++    if BITS == 3:
++        # The window of state t + 1 can reach a third word: read it separately.
++        pos = pos + 2 * BITS * d
++        shift = 16 - pos % 16
++    else:
++        # Both windows lie in the 32 bits read for state t.
++        shift = 16 - pos % 16 - 2 * BITS * d
++    return pos // 16, (pos // 16 + 1) % (16 * BITS), shift.to(tl.uint32)
++
++
++@triton.jit
++def _decode(tile_ptr, first, nxt, shift, codebook):
++    """Decodes the tiles starting at ``tile_ptr`` ([..., 1, 1, 1]) into fp16
++    ``v0, v1`` of shape [..., 2, 8, 8] (see ``_windows``). ``codebook`` holds the
++    512 entries as int32 (two fp16)."""
++    hi = tl.load(tile_ptr + first).to(tl.uint32)
++    lo = tl.load(tile_ptr + nxt).to(tl.uint32)
++    state = ((hi << 16) | lo) >> shift & 0xFFFF
++    h = state * (state + 1)
++    idx = ((h >> 6) & 511).to(tl.int32)
++    entry = tl.gather(codebook, tl.reshape(idx, [idx.numel]), 0)
++    entry = tl.reshape(entry, idx.shape).to(tl.uint32, bitcast=True)
++    v0 = ((entry ^ ((h >> 15) & 1) << 15) & 0xFFFF).to(tl.uint16)
++    v1 = (entry >> 16).to(tl.uint16)
++    return v0.to(tl.float16, bitcast=True), v1.to(tl.float16, bitcast=True)
++
++
++@triton.jit
++def _pair_column(p):
++    return (p % 2) * 8 + p // 2 * 2
++
++
++@triton.jit
++def _dequantize_kernel(
++    words_ptr, codebook_ptr, out_ptr, k, BITS: tl.constexpr, TJ: tl.constexpr
++):
++    ti = tl.program_id(0)
++    tj = tl.program_id(1) * TJ + tl.arange(0, TJ)[:, None, None, None]
++    first, nxt, shift = _windows(BITS)
++    tile_ptr = words_ptr + ((ti * (k // 16) + tj) * (16 * BITS)).to(tl.int64)
++    codebook = tl.load(codebook_ptr + tl.arange(0, 512))
++    v0, v1 = _decode(tile_ptr, first, nxt, shift, codebook)
++    d = tl.arange(0, 2)[:, None, None]
++    r = tl.arange(0, 8)[None, :, None]
++    p = tl.arange(0, 8)[None, None, :]
++    row = (ti * 16 + 8 * d + r).to(tl.int64)
++    out = out_ptr + row * k + tj * 16 + _pair_column(p)
++    tl.store(out, v0)
++    tl.store(out + 1, v1)
++
++
++@triton.jit
++def _gemv_kernel(
++    x_ptr,
++    words_ptr,
++    codebook_ptr,
++    y_ptr,
++    m,
++    k,
++    tiles_per_split,
++    BITS: tl.constexpr,
++    RT: tl.constexpr,
++    TJ: tl.constexpr,
++):
++    """``y[t] += x[t] @ Ŵᵀ`` over a block of RT tile rows and a range of tiles of
++    the input dimension, for token ``t = program_id(2)``. Products stay in
++    per-thread partial sums until the end; the decoded weights are not shared
++    across tokens (a token dimension makes Triton pick a much slower layout)."""
++    token = tl.program_id(2).to(tl.int64)
++    row_tile = tl.program_id(0) * RT + tl.arange(0, RT)[:, None, None, None, None]
++    j_start = tl.program_id(1) * tiles_per_split
++    tj = tl.arange(0, TJ)[None, :, None, None, None]
++    p = tl.arange(0, 8)[None, None, None, None, :]
++    x_ptrs = x_ptr + token * k + tj * 16 + _pair_column(p)
++    first, nxt, shift = _windows(BITS)
++    codebook = tl.load(codebook_ptr + tl.arange(0, 512))
++    acc = tl.zeros([RT, TJ, 2, 8, 8], dtype=tl.float32)
++    for j0 in range(j_start, j_start + tiles_per_split, TJ):
++        tile = (row_tile * (k // 16) + j0 + tj) * (16 * BITS)
++        v0, v1 = _decode(words_ptr + tile.to(tl.int64), first, nxt, shift, codebook)
++        xa = tl.load(x_ptrs + j0 * 16).to(tl.float32)
++        xb = tl.load(x_ptrs + j0 * 16 + 1).to(tl.float32)
++        acc += v0.to(tl.float32) * xa + v1.to(tl.float32) * xb
++    out = tl.reshape(tl.sum(tl.sum(acc, axis=4), axis=1), [RT * 16])
++    rows = tl.program_id(0) * RT * 16 + tl.arange(0, RT * 16)
++    tl.atomic_add(y_ptr + token * m + rows, out, sem="relaxed")
++
++
++def dequantize(words: torch.Tensor, codebook: torch.Tensor, m: int, k: int):
++    """Decoded fp16 weight [m, k]. ``codebook`` is the fp16 [512, 2] table."""
++    out = torch.empty(m, k, dtype=torch.float16, device=words.device)
++    _dequantize_kernel[(m // 16, k // 64)](
++        words, codebook.view(torch.int32), out, k, BITS=words.shape[1] // 16, TJ=4
++    )
++    return out
++
++
++def gemm(x: torch.Tensor, words: torch.Tensor, codebook: torch.Tensor, m: int):
++    """fp32 ``x @ Ŵᵀ`` for up to FUSED_MAX_TOKENS fp16 rows, decoding on the fly."""
++    M, k = x.shape
++    rt = 2 if m >= 8192 or m % 64 else 4
++    tj = 8
++    steps = k // 16 // tj
++    row_blocks = m // 16 // rt
++    splits = max(1, min(steps, 4 * num_compute_units(x.device.index) // row_blocks))
++    while steps % splits:
++        splits -= 1
++    y = torch.zeros(M, m, dtype=torch.float32, device=x.device)
++    _gemv_kernel[(row_blocks, splits, M)](
++        x,
++        words,
++        codebook.view(torch.int32),
++        y,
++        m,
++        k,
++        steps // splits * tj,
++        BITS=words.shape[1] // 16,
++        RT=rt,
++        TJ=tj,
++    )
++    return y
+diff --git a/vllm/transformers_utils/config.py b/vllm/transformers_utils/config.py
+index 9b4e9ec..18e7819 100644
+--- a/vllm/transformers_utils/config.py
++++ b/vllm/transformers_utils/config.py
+@@ -898,10 +898,14 @@ def get_config(
+             "hf_quant_config.json", model, revision
+         )
+ 
++    # QTIP checkpoints keep their parameters in "quip_params".
++    if quantization_config is None and "quip_params" in config_dict:
++        quantization_config = {"quant_method": "qtip", **config_dict["quip_params"]}
++
+     if quantization_config is not None:
+         config.quantization_config = quantization_config
+         # auto-enable DeepGEMM UE8M0 if model config requests it
+-        scale_fmt = quantization_config.get("scale_fmt", None)
++        scale_fmt = quantization_config.get("scale_fmt")
+         if scale_fmt in ("ue8m0",):
+             if not envs.is_set("VLLM_USE_DEEP_GEMM_E8M0"):
+                 os.environ["VLLM_USE_DEEP_GEMM_E8M0"] = "1"
+-- 
+2.50.1 (Apple Git-155)
+

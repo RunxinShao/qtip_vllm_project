@@ -883,6 +883,64 @@
       "max_abs_pct_2_3bit": 11.133356773466888
     }
   },
+  "out_of_sample_h200": {
+    "gpu": "h200",
+    "spec": "H200",
+    "measured_tpot_ms_c1": {
+      "bf16": 5.043242227006348,
+      "awq4": 3.960279305609805,
+      "qtip4": 7.131431807241301,
+      "qtip3": 9.511893406718835,
+      "qtip2": 7.460637595238117
+    },
+    "tpot_ms": {
+      "bf16": {
+        "predicted": [
+          4.645167341258227,
+          5.421839414539934
+        ],
+        "measured": 5.043242227006348,
+        "inside": true,
+        "error_vs_mid_pct": -0.19310690759838006
+      },
+      "qtip2": {
+        "predicted": [
+          6.128330233851255,
+          8.069299963955634
+        ],
+        "measured": 7.460637595238117,
+        "inside": true,
+        "error_vs_mid_pct": -4.849753009925206
+      },
+      "awq4": {
+        "predicted": [
+          2.1793840599663437,
+          2.9622006269769128
+        ],
+        "measured": 3.960279305609805,
+        "inside": false,
+        "error_vs_mid_pct": -35.08557995315998
+      }
+    },
+    "qtip2_speedup_vs_bf16": {
+      "predicted": [
+        0.575659271808893,
+        0.8847172406916235
+      ],
+      "measured": 0.6759800570162108,
+      "inside": true,
+      "error_vs_mid_pct": 8.019200961833617
+    },
+    "qtip2_speedup_vs_awq4": {
+      "predicted": [
+        0.2700834111634626,
+        0.48336178272745645
+      ],
+      "measured": 0.530823170949561,
+      "inside": false,
+      "error_vs_mid_pct": -29.030491213945933
+    }
+  },
   "composition_error": {
     "max_abs_pct_all": 15.303489826856499,
     "max_abs_pct_2_3bit": 7.693764829401845,

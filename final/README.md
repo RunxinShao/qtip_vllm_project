@@ -2,16 +2,17 @@
 
 Everything for the final poster (Dec 16) and the write-up (Dec 18). All numbers come from measurements
 already in this repository (`stage1/results`, `stage2/results`) or from the scripts below, which recompute
-them. The only new GPU runs for this folder are the downstream evaluation and the RTX 4090 speed runs, both on a
-rented GPU (`cloud/`).
+them. The GPU runs added for this folder are the downstream evaluation and the RTX 4090 speed runs, both on a
+rented GPU (`cloud/`), and the H200 serving sweep on Explorer (`stage2/results/h200/`).
 
 | Path | What it is |
 |---|---|
 | `poster/QTIP_vLLM_poster.pdf` | Poster, 48 × 36 in landscape (source: `poster/poster.html`) |
-| `report/QTIP_vLLM_report.pdf` | Final report draft (source: `report/report.html`) |
-| `figures/` | All figures as PNG (report) and SVG (poster) |
+| `report/QTIP_vLLM_report.pdf` | Final report (write-up; source: `report/report.html`) |
+| `figures/` | All figures as PNG and SVG. `fig_batch1_four_gpus` and `fig_gpu_map_tested` are the report's versions with the H200; the poster keeps `fig_batch1_gpus` and `fig_gpu_map` as printed |
 | `analysis/data.py` | Loaders for the measured results in the repository |
-| `analysis/perf_model.py` | Section 8 of the report: composition check, cross-GPU roofline model, and its out-of-sample test on the RTX 4090 |
+| `analysis/perf_model.py` | Section 8 of the report: composition check, cross-GPU roofline model, and its out-of-sample tests on the RTX 4090 and the H200 |
+| `analysis/report_tables.py` | Recomputes every table of the report from the raw files and names the files each one reads (`out/report_tables.md`) |
 | `analysis/tcq_demo.py` | Section 2.3: bitshift trellis vs. scalar quantization on Gaussian data (numpy) |
 | `analysis/incoherence_ablation.py` | Section 2.3: rotation × quantizer ablation on a synthetic heavy-tailed matrix (numpy) |
 | `analysis/make_figures.py` | Draws every figure |
@@ -26,21 +27,24 @@ rented GPU (`cloud/`).
 ```bash
 pip install numpy matplotlib pypdf            # pypdf is optional (page counts)
 python final/analysis/perf_model.py
+python final/analysis/downstream_stats.py
+python final/analysis/report_tables.py       # every table of the report, with its source files
 python final/analysis/tcq_demo.py
 python final/analysis/incoherence_ablation.py
 python final/analysis/make_figures.py
 python final/tools/render.py all              # poster and report; needs Edge or Chrome
 ```
 
-## Run the pending experiments (Explorer)
+## Experiments run after the model was fixed
 
-```bash
-sbatch final/eval/downstream.sbatch                                            # Q3: ARC-C + GSM8K, all configs
-sbatch --gres=gpu:h200:1 --export=ALL,TAG=h200,CONCURRENCIES=1 stage2/sbatch/sweep_all.sbatch   # tests the H200 prediction
-```
+Both out-of-sample tests of `analysis/perf_model.py` are done; the model was not changed after either:
 
-After the H200 run, `analysis/data.sweep("h200")` loads the results. Compare them with the prediction in
-`analysis/out/perf_model.json` (`predictions["H200"]`: QTIP 2-bit at 0.58–0.88× BF16 at batch 1).
+- **RTX 4090** (rented, 2026-12-15, `cloud/runs/rtx4090/`): QTIP 2-bit at batch 1 measured 2.52× BF16 (predicted 2.32–2.77×).
+- **H200** (Explorer job 12509561, 2026-12-15, `stage2/results/h200/`): measured 0.68× BF16 (predicted 0.58–0.88×,
+  committed in de69388 the day before). AWQ was 34% slower than its predicted band, so QTIP-vs-AWQ (0.53×) fell
+  outside its band (0.27–0.48×). `perf_model.json["out_of_sample_h200"]` holds the comparison.
+
+To repeat the H200 run: `sbatch --gres=gpu:h200:1 --export=ALL,TAG=h200 stage2/sbatch/sweep_all.sbatch`.
 
 ## Editing
 

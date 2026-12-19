@@ -21,6 +21,8 @@ Part 3 - headroom: an optimistic bound on what a kernel that decodes each weight
 Part 4 - out-of-sample test: the RTX 4090 was measured after the model was frozen (its constants
     still come from A100 and L40S only); out_of_sample() compares its predictions with the
     measured kernels and serving sweep, and repeats the Part 1 composition check on it.
+    out_of_sample_tpot() does the same for the H200 (serving sweep only, no kernel benchmark);
+    its prediction was committed before the H200 was measured.
 
 Usage:  python final/analysis/perf_model.py      (writes final/analysis/out/*.json)
 """
@@ -216,6 +218,33 @@ def out_of_sample(cal, pred, gpu="rtx4090", spec_name="RTX 4090"):
     return res
 
 
+def out_of_sample_tpot(pred, gpu="h200", spec_name="H200"):
+    """Same comparison as out_of_sample() for a GPU with serving measurements but no kernel
+    benchmark: the frozen batch-1 predictions vs. the measured TPOT at concurrency 1.
+    The H200 prediction was committed (de69388, 2026-12-14) before the H200 sweep ran
+    (job 12509561, 2026-12-15); the model was not changed afterwards."""
+    if not (data.S2 / gpu / "sweep").exists():
+        return None
+    sweep = data.sweep(gpu)
+    if not all((c, 1) in sweep for c in ("bf16", "awq4", "qtip2")):
+        return None
+    p = pred[spec_name]
+    t = {c: sweep[(c, 1)]["tpot"] for c in data.CONFIGS if (c, 1) in sweep}
+
+    def band(predicted, measured):
+        lo, hi = min(predicted), max(predicted)
+        mid = (lo + hi) / 2
+        return {"predicted": [lo, hi], "measured": measured, "inside": lo <= measured <= hi,
+                "error_vs_mid_pct": 100 * (mid - measured) / measured}
+
+    return {"gpu": gpu, "spec": spec_name, "measured_tpot_ms_c1": t,
+            "tpot_ms": {"bf16": band(p["bf16_tpot_ms"], t["bf16"]),
+                        "qtip2": band(p["qtip2_tpot_ms"], t["qtip2"]),
+                        "awq4": band(p["awq4_tpot_ms"], t["awq4"])},
+            "qtip2_speedup_vs_bf16": band(p["qtip2_speedup_vs_bf16"], t["bf16"] / t["qtip2"]),
+            "qtip2_speedup_vs_awq4": band(p["qtip2_speedup_vs_awq4"], t["awq4"] / t["qtip2"])}
+
+
 def headroom():
     """Optimistic bound for a kernel that decodes each weight once per step and shares it across all
     tokens (the missing medium-batch kernel): linear time = QTIP's 1-token fused time (one decode
@@ -246,6 +275,7 @@ def main():
     summary = {"composition": comp, "calibration": cal, "predictions": pred,
                "cross_check_a100_to_l40s": cross_check(cal), "boundaries": boundaries(cal),
                "headroom_a100": headroom(), "out_of_sample_rtx4090": out_of_sample(cal, pred),
+               "out_of_sample_h200": out_of_sample_tpot(pred),
                "composition_error": {"max_abs_pct_all": max(errs),
                                      "max_abs_pct_2_3bit": max(errs24),
                                      "mean_abs_pct_all": sum(errs) / len(errs)}}
@@ -265,6 +295,9 @@ def main():
     if oos:
         print("out-of-sample", oos["device"], {k: v for k, v in oos.items()
                                                if k not in ("composition", "gpu", "device")})
+    h200 = summary["out_of_sample_h200"]
+    if h200:
+        print("out-of-sample H200 (TPOT only)", {k: v for k, v in h200.items() if k != "gpu"})
     for r in summary["headroom_a100"]:
         print(f"headroom {r['config']} c={r['concurrency']:3d}: measured {r['measured_tpot']:5.1f} ms, "
               f"shared-decode bound {r['ideal_tpot']:5.1f} ms ({r['potential_gain']:.2f}x gain, "

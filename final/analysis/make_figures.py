@@ -187,6 +187,38 @@ def fig_batch1(sw_a, sw_l, sw_r=None):
     save(fig, "fig_batch1_gpus.png")
 
 
+def fig_batch1_four(sweeps):
+    """Report version of fig_batch1 with the H200: one small panel per GPU, ordered by compute per
+    byte of bandwidth (SMs x GHz / TB/s), so the trend reads left-to-right, top-to-bottom.
+    fig_batch1 (three GPUs) is kept unchanged for the printed poster."""
+    cfgs = ["awq4", "qtip4", "qtip3", "qtip2"]
+    panels = [(sweeps[k], name) for k, name in (
+        ("l40s", "L40S: 0.86 TB/s, 414 SM·GHz per TB/s"),
+        ("rtx4090", "RTX 4090: 1.0 TB/s, 320"),
+        ("a100", "A100-SXM4: 2.0 TB/s, 75"),
+        ("h200", "H200: 4.8 TB/s, 54")) if sweeps.get(k) and all((c, 1) in sweeps[k] for c in ["bf16"] + cfgs)]
+    fig, axes = plt.subplots(2, 2, figsize=(7.6, 4.3), sharex=True, sharey=True)
+    for ax, (sw, name) in zip(axes.flat, panels):
+        base = sw[("bf16", 1)]["tpot"]
+        vals = [base / sw[(c, 1)]["tpot"] for c in cfgs]
+        ys = list(range(len(cfgs)))[::-1]
+        ax.barh(ys, vals, color=[COLOR[c] for c in cfgs], height=0.62, edgecolor="white", linewidth=2)
+        for y, v in zip(ys, vals):
+            ax.text(v + 0.05, y, f"{v:.2f}x", va="center", fontsize=8.5, color=INK, zorder=4,
+                    bbox=dict(facecolor="white", edgecolor="none", pad=0.8))
+        ax.axvline(1, color="#9c9c9c", linestyle="--", linewidth=1, zorder=1)
+        ax.set_yticks(ys)
+        ax.set_yticklabels([data.LABEL[c] for c in cfgs])
+        ax.set_xlim(0, 3.6)
+        style(ax, None, None, grid="x")
+        title(ax, name)
+    for ax in axes[1]:
+        ax.set_xlabel("batch-1 speed-up over BF16 (x)", color=INK2)
+    fig.text(0.01, 0.005, "Dashed line: BF16. Titles: memory bandwidth, then SMs x boost clock (GHz) per TB/s; "
+             "panels ordered from high to low.", fontsize=7.5, color=INK2)
+    save(fig, "fig_batch1_four_gpus.png")
+
+
 def fig_kernels(kern_a, device):
     ms = [1, 2, 4, 8, 16, 32, 64, 128, 256]
     fig, ax = plt.subplots(figsize=(6.4, 3.25))
@@ -292,12 +324,18 @@ def fig_parity(model):
     save(fig, "fig_model_parity.png")
 
 
-def fig_gpu_map(model, sw_a, sw_l):
+def fig_gpu_map(model, sw_a, sw_l, keys=("out_of_sample_rtx4090",), out="fig_gpu_map.png"):
+    """keys: the out-of-sample tests to draw as filled diamonds. The poster version shows only the
+    RTX 4090; the report version (fig_gpu_map_tested.png) adds the H200."""
     pred, bounds = model["predictions"], model["boundaries"]
     measured_speedup = {"a100": sw_a[("bf16", 1)]["tpot"] / sw_a[("qtip2", 1)]["tpot"],
                         "l40s": sw_l[("bf16", 1)]["tpot"] / sw_l[("qtip2", 1)]["tpot"]}
-    oos = model.get("out_of_sample_rtx4090") or {}
-    oos_speedup = (oos.get("qtip2_speedup_vs_bf16") or {}).get("measured")
+    tests = {}
+    for k in keys:
+        o = model.get(k) or {}
+        if (o.get("qtip2_speedup_vs_bf16") or {}).get("measured") is not None:
+            tests[o["spec"]] = o["qtip2_speedup_vs_bf16"]["measured"]
+    oos_speedup = next(iter(tests.values()), None)
     fig, ax = plt.subplots(figsize=(6.6, 4.15))
     xs = [0.2, 7]
     band = {"bf16": "#dcdcdc", "awq4": "#fbd3bd"}
@@ -309,7 +347,7 @@ def fig_gpu_map(model, sw_a, sw_l):
         if name == "A100 PCIe 80GB":
             continue
         measured = p.get("measured")
-        new = name == oos.get("spec") and oos_speedup is not None
+        new = name in tests
         x, y = p["bw"], p["sms"] * p["ghz"]
         ax.scatter(x, y, s=62 if new else 70, marker="D" if new else "o", zorder=3,
                    facecolor="#191919" if measured or new else "white", edgecolor="#191919",
@@ -317,7 +355,7 @@ def fig_gpu_map(model, sw_a, sw_l):
         short = name.replace(" 80GB", "").replace(" SXM4", "").replace(" SXM5", "")
         if new:
             lo, hi = p["qtip2_speedup_vs_bf16"]
-            label = f"{short}\n{oos_speedup:.2f}x measured\n(predicted {lo:.1f}-{hi:.1f}x)"
+            label = f"{short}\n{tests[name]:.2f}x measured\n(predicted {lo:.1f}-{hi:.1f}x)"
         elif measured:
             label = f"{short}\n{measured_speedup[measured]:.2f}x measured"
         else:
@@ -328,6 +366,8 @@ def fig_gpu_map(model, sw_a, sw_l):
                           "RTX 3090": (9, -6, "left", "center"),
                           "RTX 4090": (9, 4, "left", "center"),
                           "L40S": (0, 9, "center", "bottom")}.get(name, (9, 0, "left", "center"))
+        if new and name == "H200":       # three-line label: below the point, clear of the right edge
+            dx, dy, ha, va = 0, -9, "center", "top"
         ax.annotate(label, (x, y), xytext=(dx, dy), textcoords="offset points", ha=ha,
                     va=va, fontsize=8, color=INK, linespacing=0.95)
     ax.set_xscale("log")
@@ -353,7 +393,7 @@ def fig_gpu_map(model, sw_a, sw_l):
     ax.legend(handles=handles, frameon=False, fontsize=8, loc="upper left")
     ax.text(6.6, 66, "above a band, QTIP 2-bit is faster than that baseline", fontsize=8,
             color=INK2, ha="right", va="bottom")
-    save(fig, "fig_gpu_map.png")
+    save(fig, out)
 
 
 def fig_tcq(tcq):
@@ -396,6 +436,11 @@ def main():
     fig_pareto(sw_a, sw_l, ppl)
     fig_parity(model)
     fig_gpu_map(model, sw_a, sw_l)
+    # Report-only figures with the H200 (measured after the poster was printed).
+    sw_h = data.sweep("h200")
+    fig_batch1_four({"a100": sw_a, "l40s": sw_l, "rtx4090": sw_r, "h200": sw_h})
+    fig_gpu_map(model, sw_a, sw_l, keys=("out_of_sample_rtx4090", "out_of_sample_h200"),
+                out="fig_gpu_map_tested.png")
     tcq = Path(MODEL.parent / "tcq_demo.json")
     if tcq.exists():
         fig_tcq(json.loads(tcq.read_text()))
